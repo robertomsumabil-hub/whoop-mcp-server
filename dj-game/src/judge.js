@@ -23,7 +23,8 @@ function beatError(A, B) {
 }
 // Distance between the phrase counters, in beats, -16..16. A looping deck has no
 // phrase of its own, so it only has to agree within the length of its loop.
-const phraseOffset = (A, B) => wrap(Math.round(A.beat - B.beat), Math.min(PHRASE, A.loop || PHRASE, B.loop || PHRASE));
+// When one song runs double-time, its beats are the ones that count.
+const phraseOffset = (A, B) => { const r = tempoRatio(A.bpm, B.bpm), a = r === 2 ? 2 : 1, b = r === 0.5 ? 2 : 1; return wrap(Math.round(A.beat * a - B.beat * b), Math.min(PHRASE, A.loop * a || PHRASE, B.loop * b || PHRASE)); };
 
 const beatPoints = ms => { ms = Math.abs(ms); return ms <= 9 ? 100 : ms <= 18 ? lerp(100, 88, (ms - 9) / 9) : ms <= 30 ? lerp(88, 62, (ms - 18) / 12) : ms <= 60 ? lerp(62, 12, (ms - 30) / 30) : 0; };
 function phrasePoints(off) {

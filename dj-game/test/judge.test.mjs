@@ -32,6 +32,11 @@ test('phrase offsets rank correctly', () => {
   const s = [0, 16, 8, 4, 1].map(p => perform({ phrase: p })); s.forEach((r, i) => show('phrase ' + [0, 16, 8, 4, 1][i], r));
   for (let i = 1; i < s.length; i++) assert.ok(s[i].parts.phrase < s[i - 1].parts.phrase);
 });
+test('double time counts as in time: 88 into 176', () => {
+  const run = (phrase, off = 0) => { const j = new Judge(), out = [], dt = 1 / 60, mk = (id, o) => ({ id, playing: true, rate: 1, low: 1, mid: 1, high: 1, lowNow: 0.95, energyNow: 0.9, shift: 0, title: 'T' + id, gridConf: 1, ...o }); let A = 52;
+    for (let t = 0; t < 50; t += dt) { A += dt * 88 / 60; const p = (A - 64) / 32; for (const e of j.tick(dt, [mk(0, { beat: A, bpm: 88, gain: Math.min(1, Math.max(0, (1 - p) * 3)), low: p < 0.5 ? 1 : 0.02, key: Am }), mk(1, { beat: (A - 64) * 2 + 64 + phrase + off, bpm: 176, gain: Math.min(1, Math.max(0, p * 3)), low: p < 0.5 ? 0.02 : 1, key: Em })])) out.push(e); }
+    return out.find(e => e.type === 'mix').result; }; const good = run(0), bar = run(4), late = run(0, 0.12); show('double time', good); assert.equal(good.grade, 'S'); assert.equal(good.parts.phrase, 100); assert.ok(bar.parts.phrase < 60); assert.ok(late.parts.beat < 70);
+});
 test('leaving both basslines up is punished', () => { const r = perform({ bass: 'both' }); show('bass clash', r); assert.ok(r.parts.bass < 45); assert.ok(r.score < 70, 'one serious flaw caps the grade'); assert.equal(r.worst, 'bass'); });
 test('clashing keys matter on long blends, not on quick ones', () => { const a = perform({ keyB: Ebm, len: 64 }), b = perform({ keyB: Ebm, len: 4 }); show('key clash long', a); show('key clash short', b); assert.ok(a.parts.key < 40 && b.parts.key > 75); });
 test('volume dips and jumps are caught', () => { const a = perform({ dipMid: true }), b = perform({ endGain: 0.4 }); show('dip', a); show('ends quiet', b); assert.ok(a.parts.level < 60 && b.parts.level < 60); });

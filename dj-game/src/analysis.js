@@ -52,7 +52,7 @@ function estimateTempo(on, fps, hint) {
   const D = 2, m = Math.floor(on.length / D), x = new Float32Array(m), fr = fps / D;
   let mean = 0; for (let i = 0; i < m; i++) { x[i] = on[i * D] + on[i * D + 1]; mean += x[i]; } mean /= m;
   for (let i = 0; i < m; i++) x[i] -= mean;
-  const maxLag = Math.min(m - 1, Math.ceil(fr * 60 / 60 * 4)), ac = new Float32Array(maxLag + 2);
+  const maxLag = Math.min(m - 1, Math.ceil(fr * 4)), ac = new Float32Array(maxLag + 2);
   for (let l = 1; l <= maxLag; l++) { let s = 0; for (let i = l; i < m; i++) s += x[i] * x[i - l]; ac[l] = s / (m - l); }
   const at = l => { const i = Math.floor(l); return i + 1 > maxLag ? 0 : lerp(ac[i], ac[i + 1], l - i); };
   let best = 120, top = -1e9;
@@ -62,6 +62,10 @@ function estimateTempo(on, fps, hint) {
     const p = Math.log2(bpm / 122) / 0.5; s *= Math.exp(-0.5 * p * p);
     if (s > top) { top = s; best = bpm; }
   }
+  // Drum and bass and other broken beats can read as two thirds or three quarters of
+  // their speed. A bar repeats itself, so the speed whose bars match best is the right one.
+  const bar = c => { let t = -1e9, w = c; for (let k = -10; k <= 10; k++) { const q = c * (1 + k * 0.0015), v = at(fr * 240 / q); if (v > t) { t = v; w = q; } } return [t, w]; }, was = best, plain = bar(best)[0];
+  const need = plain * 1.6; for (const q of [1.5, 4 / 3, 2 / 3, 0.75]) if (was * q >= 78 && was * q <= 184) { const [v, w] = bar(was * q); if (v > need) { best = w; break; } }
   if (hint) best = hint;
   // Phase coherence over the whole song pins the tempo to about 0.01 BPM.
   const power = bpm => {

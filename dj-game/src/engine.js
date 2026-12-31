@@ -22,7 +22,7 @@ class Deck {
   // Reports sent before our latest jump are stale; `seq` filters them out.
   report(r) { if (r.seq !== this.seq) return; this.rep = r; if (this.playing && !r.playing && r.pos >= (this.len || 1) - 1) { this.playing = false; this.eng.onchange(this.id); } }
   load(track, L, R, info) {
-    this.track = track; this.info = info; this.grid = new Grid(info.grid); this.len = L.length; this.sr = this.eng.ctx.sampleRate; this.playing = false; this.loop = null; this.synced = false; this.byHand = false; this.echo = false; this.previewing = false; this.ended = false; this.slip = null; this.inAt = null; this.lastLoop = null;
+    this.track = track; this.info = info; this.grid = new Grid(info.grid); this.len = L.length; this.sr = this.eng.ctx.sampleRate; this.playing = false; this.loop = null; this.synced = false; this.ease = false; this.byHand = false; this.echo = false; this.previewing = false; this.ended = false; this.slip = null; this.inAt = null; this.lastLoop = null;
     this.cue = Math.max(0, this.grid.timeOf(0)); this.hot = info.cues.map(c => c.sec); while (this.hot.length < 8) this.hot.push(null); this.names = info.cues.map((c, i) => c.name || ['Start', 'Drop', 'Break', 'Out'][i]); this.startOff = null; this.dropBeat = info.drop ?? (info.cues[1] ? info.cues[1].beat : null); this.setTempo(this.tempo); this.setKnob('trim', this.k.trim); this.clearEcho();
     this.post({ t: 'load', L, R, pos: this.cue * this.sr, seq: ++this.seq }, [L.buffer, R.buffer]); this.rep = { pos: this.cue * this.sr, rate: 0, frame: 0, playing: false };
   }
@@ -73,9 +73,11 @@ class Deck {
     if (!this.track || !o.track) return; const r = tempoRatio(o.bpm, this.grid.bpm); let rate = o.bpm * (r === 1 ? 1 : r) / this.grid.bpmAt(this.position());
     if (Math.abs(rate - 1) > this.range) this.range = Math.abs(rate - 1) <= 0.16 ? 0.16 : 0.5;
     this.setTempo((rate - 1) / this.range); this.synced = true;
-    if (this.playing && o.playing) { const d = off != null ? wrap(o.beat() - this.beat(), 16) * 60 / this.bpm : beatError({ beat: o.beat(), bpm: o.bpm }, { beat: this.beat(), bpm: this.bpm }) / 1000; this.seek(this.position() + d * this.rate); }
+    if (this.playing && o.playing) { const near = () => beatError({ beat: o.beat(), bpm: o.bpm }, { beat: this.beat(), bpm: this.bpm }) / 1000, d = off != null ? (r === 1 ? wrap(o.beat() - this.beat(), 16) * 60 / this.bpm : Math.round(wrap(o.beat() - Math.round(this.beat()), 16)) * 60 / o.bpm + near()) : near(); this.seek(this.position() + d * this.rate); }
     this.eng.onchange(this.id);
   }
+  // A song that was bent to match goes back to its own speed once it has the floor, about one percent every two seconds.
+  settle(dt, o) { const off = this.rate - 1, step = dt * 0.005; if (!this.playing || Math.abs(off) <= step) { this.setTempo(0); this.ease = false; } else this.setTempo((off - Math.sign(off) * step) / this.range); if (o.synced && o.track) o.follow(this); }
   // Keep pace with the other deck while Sync is on.
   follow(o) { if (!this.track || !o.track) return; const r = tempoRatio(o.bpm, this.grid.bpm), rate = o.bpm * r / this.grid.bpmAt(this.position()); if (Math.abs(rate - 1) <= this.range) this.setTempo((rate - 1) / this.range); }
   setKnob(name, v) {

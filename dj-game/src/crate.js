@@ -2,7 +2,7 @@
 const ROWS = 120;
 const Crate = {
   srcItems() { const s = this.src || 'all', I = this.lib.items; if (s === 'starter') return I.filter(i => i.starter); if (s === 'files') return I.filter(i => !i.starter && !i.rb); if (s === 'rb') return I.filter(i => i.rb); const l = this.lib.lists.find(l => l.id === s); if (!l) return I; const by = new Map(I.map(i => [i.id, i])); return l.ids.map(id => by.get(id)).filter(Boolean); },
-  fit(it) { const d = this.eng.decks && this.lead(); if (!d || !d.track || d.track.id === it.id) return null; const r = tempoRatio(d.bpm, it.bpm || d.bpm), rate = d.bpm * r / (it.bpm || d.bpm), k = keyMatch(d.info.key, it.key, semis(d.rate), semis(rate)), pct = (rate - 1) * 100; return { k, pct, s: k.score - Math.max(0, Math.abs(pct) - 1) * 9 - Math.abs(it.energy - d.track.energy) * 25 }; },
+  fit(it) { const d = this.eng.decks && this.lead(); if (!d || !d.track || d.track.id === it.id) return null; const now = d.ease ? d.grid.bpm : d.bpm, r = tempoRatio(now, it.bpm || now), rate = now * r / (it.bpm || now), k = keyMatch(d.info.key, it.key, semis(d.ease ? 1 : d.rate), semis(rate)), pct = (rate - 1) * 100; return { k, pct, s: k.score - Math.max(0, Math.abs(pct) - 1) * 9 - Math.abs(it.energy - d.track.energy) * 25 }; },
   view() {
     const q = this.query.toLowerCase(), l = this.srcItems().filter(t => !q || (t.title + ' ' + t.artist + ' ' + t.genre).toLowerCase().includes(q)), F = new Map(); if (this.sort === 'list') return l;
     if (this.sort === 'fit') for (const t of l) F.set(t, (this.fit(t)?.s ?? 999) - (t.rb && !t.ok ? 500 : 0)); const num = t => (t.key ? camelot(t.key.pc, t.key.minor).n + (t.key.minor ? 0 : 0.5) : 99);
@@ -56,7 +56,7 @@ const Crate = {
   songsFor(L) {
     const src = store.get('source', 'starter'), n = L.autoload ? L.decks.length : 2; if (src === 'starter') return L.decks; const pool = this.lib.pool(src).filter(t => t.duration > 100 || !t.duration), recent = store.get('recent', []), want = Array.isArray(L.want) ? L.want[0] : L.want ?? 0.55;
     if (pool.length < 2) { this.toast('Not enough playable songs there, so this level uses the starter tracks.'); return L.decks; }
-    const gap = (a, b) => Math.abs(a.bpm * tempoRatio(a.bpm, b.bpm) / b.bpm - 1) * 100, pair = (a, b) => { const pct = gap(a, b); return keyMatch(a.key, b.key).score - Math.max(0, pct - 1) * 12 - (recent.includes(b.id) ? 25 : 0) + Math.random() * 14; };
+    const gap = (a, b) => Math.abs(a.bpm * tempoRatio(a.bpm, b.bpm) / b.bpm - 1) * 100, pair = (a, b) => { const pct = gap(a, b); return keyMatch(a.key, b.key, 0, semis(a.bpm * tempoRatio(a.bpm, b.bpm) / b.bpm)).score - Math.max(0, pct - 1) * 12 - (recent.includes(b.id) ? 25 : 0) + Math.random() * 14; };
     let best = null; for (let k = 0; k < Math.min(24, pool.length); k++) { const a = pool[Math.floor(Math.random() * pool.length)], line = [a]; let s = -Math.abs(a.energy - want) * 60 - (recent.includes(a.id) ? 25 : 0); while (line.length < n && line.length < pool.length) { const last = line.at(-1), nx = pool.filter(t => !line.includes(t) && gap(last, t) < 8).map(t => [t, pair(last, t)]).sort((x, y) => y[1] - x[1])[0]; if (!nx) break; line.push(nx[0]); s += nx[1]; } if (line.length > 1 && (!best || s > best.s)) best = { s, line }; }
     if (!best) { this.toast('Those songs are too far apart in tempo to blend, so this level uses the starter tracks.'); return L.decks; }
     store.set('recent', [...best.line.map(t => t.id), ...recent].slice(0, 16)); return best.line.map(t => t.id);
