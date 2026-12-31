@@ -21,7 +21,7 @@ const GL_ROOM = `
   float ball(vec3 p,vec3 c){vec3 k=normalize(p-c);vec2 a=vec2(atan(k.x,k.z)*7.+time*.55,asin(k.y)*8.);return smoothstep(.34,.12,length(fract(a)-.5))*step(.45,h2(floor(a)));}
 
   vec3 indoor(vec3 d,out float t){
-    float W=dim.x,H=dim.y,Z=dim.z,tf=d.y<0.?-eye.y/d.y:(H-eye.y)/d.y,tx=((d.x>0.?W:-W)-eye.x)/d.x,tz=(Z-eye.z)/d.z;if(tz<0.)tz=1e5;t=min(tf,min(tx,tz));
+    if(abs(d.x)<1e-5)d.x=1e-5;if(abs(d.y)<1e-5)d.y=1e-5;float W=dim.x,H=dim.y,Z=dim.z,tf=d.y<0.?-eye.y/d.y:(H-eye.y)/d.y,tx=((d.x>0.?W:-W)-eye.x)/d.x,tz=(Z-eye.z)/d.z;if(tz<0.)tz=1e5;t=min(tf,min(tx,tz));
     vec3 p=eye+d*t,w=washAt(p.x),c;bool fl=t==tf&&d.y<0.,ce=t==tf&&d.y>=0.,sd=t==tx;
     if(kind==0){ // bedroom: one lamp, posters, a window, records
       vec3 lamp=vec3(-2.15,1.15,-4.2),lit=vec3(1.,.55,.25)*(1.5*exp(-length(p-lamp)*.75))+w*(.32+.28*kick)*exp(-abs(p.z+1.)*.12)+vec3(.02,.02,.035);

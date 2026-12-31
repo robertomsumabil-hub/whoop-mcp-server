@@ -51,7 +51,7 @@ const LESSONS = [
     { say: 'Sync is off. Match tempo, start on the 1, nudge until it locks, then blend. Take your time: cue it in headphones first.', hint: a => coachLine(a), done: a => a.les.mix && a.les.mix.score >= 75, on: (e, a) => { if (e.type === 'mix') { a.les.mix = e.result; if (e.result.score < 75) a.call('Not yet', 'You need 75. ' + e.result.tip, true); } } }] },
 
   { id: 'key', name: 'The long melodic blend', goal: 'Hold two melodies together for 32 beats or more, in key.', decks: ['night-swim', null], x: 0, steps: () => [
-    { say: 'Play deck 1. Open the crate and load a track to deck 2 whose key fits (the crate marks them).', done: a => { const t = D(a, 1).track; return !!t && D(a, 0).playing && keyMatch(D(a, 0).info.key, D(a, 1).info.key).score >= 76 && t.id !== D(a, 0).track.id; } },
+    { say: 'Play deck 1. Open Music and load a song to deck 2 whose key fits. The ones that fit are marked.', done: a => { const t = D(a, 1).track; return !!t && D(a, 0).playing && keyMatch(D(a, 0).info.key, D(a, 1).info.key).score >= 76 && t.id !== D(a, 0).track.id; } },
     { say: 'Blend for 32 beats or more, harmony 70 or more, overall 80 or more.', hint: a => coachLine(a), done: a => a.les.mix && a.les.mix.score >= 80 && a.les.mix.beats >= 32 && a.les.mix.parts.key >= 70, on: (e, a) => { if (e.type === 'mix') { const r = (a.les.mix = e.result); if (r.beats < 32) a.call('Too short', `You overlapped for ${r.beats} beats.`, true); else if (r.score < 80) a.call('Close', 'You need 80. ' + r.tip, true); } } }] },
 
   { id: 'three', name: 'Three in a row', goal: 'Three clean transitions back to back, 72 or more each.', decks: ['low-tide', 'salt-air'], x: 0, steps: () => [

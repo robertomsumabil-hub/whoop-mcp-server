@@ -6,7 +6,7 @@ class DeckCore {
     if (m.seq) this.seq = m.seq;
     if (m.t === 'load') { this.L = m.L; this.R = m.R; this.len = m.L.length; this.pos = m.pos || 0; this.playing = false; this.amp = 0; this.loop = null; this.touch = false; this.bend = 0; this.ghost = 0; }
     else if (m.t === 'play') this.playing = m.on;
-    else if (m.t === 'seek') this.jump(m.pos);
+    else if (m.t === 'seek') { this.jump(m.pos); this.due = m.at; }
     else if (m.t === 'tempo') this.tempo = m.v;
     else if (m.t === 'nudge') this.bend = Math.max(-0.6, Math.min(0.6, this.bend + m.d / 0.07));
     else if (m.t === 'touch') { this.touch = m.on; this.target = this.pos; this.vel = 0; this.bend = 0; }
@@ -19,8 +19,10 @@ class DeckCore {
     const f = p - i, a = b[i - 1], c = b[i], d = b[i + 1], e = b[i + 2], k = (d - a) * 0.5, v = c - d, w = k + v, q = w + v + (e - c) * 0.5;
     return (((q * f) - (w + q)) * f + k) * f + c;
   }
-  render(oL, oR, n) {
+  // `frame` is the audio clock at the first sample. A jump asked for at `due` arrives a little later, so the song moves on by that much.
+  render(oL, oR, n, frame) {
     if (!this.L) { oL.fill(0); oR.fill(0); return; }
+    if (this.due != null) { if (frame != null && this.playing && !this.touch) { this.pos = Math.min(this.len, this.pos + Math.max(0, Math.min(this.sr, frame - this.due)) * this.tempo); this.target = this.pos; } this.due = null; }
     const step = 1 / (0.0025 * this.sr), kb = Math.exp(-1 / (0.07 * this.sr)), kr = 1 - Math.exp(-1 / (0.004 * this.sr));
     for (let i = 0; i < n; i++) {
       const want = this.touch ? 1 : this.playing && this.pos < this.len ? 1 : 0;

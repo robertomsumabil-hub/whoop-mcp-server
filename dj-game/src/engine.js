@@ -32,7 +32,8 @@ class Deck {
   get rate() { return 1 + this.tempo * this.range; }
   get bpm() { return this.grid ? this.grid.bpmAt(this.position()) * this.rate : 0; }
   play(on = !this.playing) { if (!this.track) return; if (on && this.position() >= this.duration - 0.05) this.seek(this.cue); this.playing = on; this.previewing = false; if (on && this.echo) this.clearEcho(); this.post({ t: 'play', on }); this.eng.onchange(this.id); }
-  seek(sec) { if (!this.track) return; sec = clamp(sec, 0, this.duration); this.post({ t: 'seek', pos: sec * this.sr, seq: ++this.seq }); this.rep = { pos: sec * this.sr, frame: this.eng.ctx.currentTime * this.sr, rate: this.playing || this.previewing ? this.rate : 0, playing: this.playing }; }
+  // While playing, the jump carries the moment it was meant for, so both songs stay on the beat however long the message takes.
+  seek(sec, onTime = this.playing) { if (!this.track) return; sec = clamp(sec, 0, this.duration); this.post({ t: 'seek', pos: sec * this.sr, seq: ++this.seq, at: onTime ? this.eng.ctx.currentTime * this.sr : null }); this.rep = { pos: sec * this.sr, frame: this.eng.ctx.currentTime * this.sr, rate: this.playing || this.previewing ? this.rate : 0, playing: this.playing }; }
   cueDown() {
     if (!this.track) return;
     if (this.playing) { this.playing = false; this.post({ t: 'play', on: false }); this.seek(this.cue); }
@@ -45,7 +46,7 @@ class Deck {
   nudge(sec) { if (this.playing || this.previewing) this.post({ t: 'nudge', d: sec }); else this.seek(this.position() + sec * 4); }
   touch(on) { if (!this.track || this.touching === on) return; this.touching = on; this.post({ t: 'touch', on }); }
   turn(sec) { if (this.touching) this.post({ t: 'turn', d: sec }); else this.nudge(sec * 0.12); }
-  hotcue(i, clear) { if (!this.track) return; if (clear) this.hot[i] = null; else if (this.hot[i] == null) { const p = this.position(); this.hot[i] = Math.max(0, this.grid.timeOf(Math.round(this.grid.beatAt(p)))); } else this.seek(this.hot[i]); this.eng.onchange(this.id); }
+  hotcue(i, clear) { if (!this.track) return; if (clear) this.hot[i] = null; else if (this.hot[i] == null) { const p = this.position(); this.hot[i] = Math.max(0, this.grid.timeOf(Math.round(this.grid.beatAt(p)))); } else this.seek(this.hot[i], false); this.eng.onchange(this.id); }
   setLoop(beats) {
     if (!this.track) return; if (this.loop && this.loop.beats === beats) { this.loop = null; this.post({ t: 'loop' }); }
     else { const b = Math.floor(this.beat() + 0.1), a = this.grid.timeOf(b), e = this.grid.timeOf(b + beats); this.loop = { beats, a, e }; this.post({ t: 'loop', a: a * this.sr, b: e * this.sr }); }
@@ -104,7 +105,7 @@ class Engine {
     const urls = [() => 'data:text/javascript;charset=utf-8,' + encodeURIComponent(WORKLET_SRC), () => URL.createObjectURL(new Blob([WORKLET_SRC], { type: 'text/javascript' }))];
     if (c.audioWorklet) for (const u of urls) { try { await c.audioWorklet.addModule(u()); ok = true; break; } catch { /* next */ } }
     if (ok) for (const d of this.decks) { const n = new AudioWorkletNode(c, 'deck', { numberOfInputs: 0, outputChannelCount: [2] }); n.port.onmessage = e => d.report(e.data); d.attach(n, (m, tr) => n.port.postMessage(m, tr || [])); }
-    if (!ok) for (const d of this.decks) { const core = new DeckCore(c.sampleRate), n = c.createScriptProcessor(1024, 0, 2); n.onaudioprocess = e => { const o = e.outputBuffer; core.render(o.getChannelData(0), o.getChannelData(1), 1024); d.report({ ...core.state(), frame: Math.round((e.playbackTime + 1024 / c.sampleRate) * c.sampleRate) }); }; d.attach(n, m => core.msg(m)); }
+    if (!ok) for (const d of this.decks) { const core = new DeckCore(c.sampleRate), n = c.createScriptProcessor(1024, 0, 2); n.onaudioprocess = e => { const o = e.outputBuffer; core.render(o.getChannelData(0), o.getChannelData(1), 1024, Math.round(e.playbackTime * c.sampleRate)); d.report({ ...core.state(), frame: Math.round((e.playbackTime + 1024 / c.sampleRate) * c.sampleRate) }); }; d.attach(n, m => core.msg(m)); }
     this.worklet = ok; for (const d of this.decks) for (const k in d.k) d.setKnob(k, d.k[k]);
   }
   xfGain(i, x = this.x) { const p = (x + 1) / 2; return Math.min(1, 1.18 * (i ? Math.sin(p * Math.PI / 2) : Math.cos(p * Math.PI / 2))); }
