@@ -75,7 +75,7 @@ function coachLine(a) {
   }
   const live = on(0) ? 0 : on(1) ? 1 : p.playing ? 0 : 1, nx = 1 - live, A = a.eng.decks[live], B = a.eng.decks[nx];
   if (!on(live)) return `${name(live)[0].toUpperCase() + name(live).slice(1)} is playing but nobody can hear it. Fader and crossfader up.`;
-  if (!B.track || (B.track.id === A.track.id) || (a.crowd.played.includes(B.track.id) && !B.playing)) return `Pick the next track and load it to ${name(nx)}.`;
+  if (!B.track || B.spent || B.track.id === A.track.id) return `Pick the next song for ${name(nx)}.`;
   const r = tempoRatio(A.bpm, B.bpm), d = A.bpm * r - B.bpm; if (Math.abs(d) > 0.15) return `Match tempo: ${name(nx)} is ${Math.abs(d).toFixed(1)} BPM too ${d > 0 ? 'slow, slide toward +' : 'fast, slide toward \u2212'}.`;
   if (!B.playing) return `Start ${name(nx)} on the 1. ${countIn(A)}.`;
   const L = a.judge.live; if (L && Math.abs(L.ms) > 16 && !a.blind) return `${name(nx)[0].toUpperCase() + name(nx).slice(1)} is ${Math.abs(L.ms).toFixed(0)} ms ${L.ms > 0 ? 'late. Push its jog forward' : 'early. Drag its jog back'}.`;

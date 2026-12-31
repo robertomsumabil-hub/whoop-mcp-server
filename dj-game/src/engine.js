@@ -89,14 +89,15 @@ class Deck {
 }
 
 class Engine {
-  constructor() { this.onchange = () => {}; this.x = 0; this.crowdVol = 0.5; }
+  constructor() { this.onchange = () => {}; this.x = 0; this.crowdVol = 0.5; this.sink = ''; this.outs = { room: { id: '', pair: 0 }, phones: null }; }
   async start() {
     const c = this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); c.resume().catch(() => {});
     const G = v => { const g = c.createGain(); g.gain.value = v; return g; };
-    this.mix = G(0.82); this.cueBus = G(0.9); this.limit = c.createDynamicsCompressor(); Object.entries({ threshold: -4, knee: 3, ratio: 16, attack: 0.002, release: 0.12 }).forEach(([k, v]) => (this.limit[k].value = v));
+    this.mix = G(0.82); this.cueBus = G(0.9); this.phones = G(1); this.roomToPhones = G(0); this.limit = c.createDynamicsCompressor(); Object.entries({ threshold: -4, knee: 3, ratio: 16, attack: 0.002, release: 0.12 }).forEach(([k, v]) => (this.limit[k].value = v));
     this.master = G(0.85); this.crowdBus = G(this.crowdVol); this.scope = c.createAnalyser(); this.scope.fftSize = 512; this.scope.smoothingTimeConstant = 0.6;
     this.duck = G(1); this.mix.connect(this.limit); this.limit.connect(this.duck); this.duck.connect(this.master); this.limit.gainDown = on => this.duck.gain.setTargetAtTime(on ? 0 : 1, c.currentTime, 0.05); this.crowdBus.connect(this.master); this.mix.connect(this.scope);
-    this.decks = [new Deck(this, 0), new Deck(this, 1)]; this.setX(0); this.route(this.mode || 'speakers');
+    this.decks = [new Deck(this, 0), new Deck(this, 1)]; this.setX(0);
+    const M = () => { const a = c.createAnalyser(); a.fftSize = 512; return a; }; this.roomMeter = M(); this.phoneMeter = M(); this.cueBus.connect(this.phones); this.duck.connect(this.roomToPhones); this.roomToPhones.connect(this.phones); this.setCueMix(0.5); await this.setOutputs();
     let ok = false;
     // A page opened from disk may only load a worklet from a data: address; some
     // hosts only allow blob:. Try both before falling back.
@@ -108,21 +109,36 @@ class Engine {
   }
   xfGain(i, x = this.x) { const p = (x + 1) / 2; return Math.min(1, 1.18 * (i ? Math.sin(p * Math.PI / 2) : Math.cos(p * Math.PI / 2))); }
   setX(x) { this.x = clamp(x, -1, 1); const t = this.ctx.currentTime; for (const d of this.decks) d.xf.gain.setTargetAtTime(this.xfGain(d.id), t, 0.005); }
-  // Headphone routing. 'split' puts the room in the left ear, cue in the right.
-  route(mode) {
-    this.mode = mode; const c = this.ctx; for (const n of [this.master, this.cueBus, this.merge]) if (n) try { n.disconnect(); } catch { /* not connected yet */ }
-    const four = mode === 'controller' && c.destination.maxChannelCount >= 4;
-    c.destination.channelCount = four ? 4 : Math.min(2, c.destination.maxChannelCount); c.destination.channelInterpretation = four ? 'discrete' : 'speakers';
-    if (mode === 'speakers' || (mode === 'controller' && !four)) { this.master.connect(c.destination); return mode !== 'controller'; }
-    this.merge = c.createChannelMerger(four ? 4 : 2);
-    if (four) { const a = c.createChannelSplitter(2), b = c.createChannelSplitter(2); this.master.connect(a); this.cueBus.connect(b); a.connect(this.merge, 0, 0); a.connect(this.merge, 1, 1); b.connect(this.merge, 0, 2); b.connect(this.merge, 1, 3); }
-    else { const mono = n => { const g = c.createGain(); g.channelCount = 1; g.channelCountMode = 'explicit'; n.connect(g); return g; }; mono(this.master).connect(this.merge, 0, 0); mono(this.cueBus).connect(this.merge, 0, 1); }
-    this.merge.connect(c.destination); return true;
+  // Where the sound goes. The room and the headphones each have a place: a device and a pair of
+  // sockets on it. Same device: one context with four channels. Two devices: a second context that is
+  // fed from the first. 'split' puts the room in the left ear and the headphones in the right.
+  async setOutputs({ room = { id: '', pair: 0 }, phones = null } = {}) {
+    const turn = (this.turn = (this.turn || 0) + 1), c = this.ctx; for (const n of [this.master, this.phones, this.merge]) if (n) try { n.disconnect(); } catch { /* not connected yet */ } this.master.connect(this.roomMeter); this.phones.connect(this.phoneMeter);
+    if (c.setSinkId && (this.sink || '') !== (room.id || '')) { try { await c.setSinkId(room.id || ''); this.sink = room.id || ''; } catch (e) { this.sink = null; await c.setSinkId('').then(() => (this.sink = ''), () => {}); if (turn === this.turn) { this.plug({ id: '', pair: 0 }, null); } throw new Error('room'); } }
+    if (turn !== this.turn) return; const own = phones && phones !== 'split' && (phones.id || '') !== (room.id || '');
+    if (!own) this.dropSecond(); this.plug(room, own ? null : phones); if (own) try { await this.second(phones); } catch (e) { console.warn(e); this.outs.phones = null; throw new Error('phones'); }
   }
-  // Send the sound to a chosen output device, then re-plug the routing for it.
-  async output(id) { if (!this.ctx.setSinkId) return false; await this.ctx.setSinkId(id || ''); this.sink = id || ''; return this.route(this.mode); }
+  // Wire both into the main context's sockets.
+  plug(room, phones) {
+    const c = this.ctx, D = c.destination, max = D.maxChannelCount, split = phones === 'split', P = p => (p * 2 + 2 <= max ? p : 0), r = P(room.pair || 0), q = phones && !split ? P(phones.pair || 0) : -1, n = split ? 2 : 2 * Math.max(r, q) + 2, both = q >= 0 && q !== r; this.outs = { room: { ...room, pair: r }, phones: split ? 'split' : both ? { ...phones, pair: q } : null };
+    D.channelCount = Math.min(max, n); D.channelInterpretation = n > 2 ? 'discrete' : 'speakers'; if (n === 2 && !split) { this.master.connect(D); return; }
+    const m = (this.merge = c.createChannelMerger(n)); if (split) { const mono = x => { const g = c.createGain(); g.channelCount = 1; g.channelCountMode = 'explicit'; x.connect(g); return g; }; mono(this.master).connect(m, 0, 0); mono(this.phones).connect(m, 0, 1); }
+    else { const pair = (x, p) => { const s = c.createChannelSplitter(2); x.connect(s); s.connect(m, 0, p * 2); s.connect(m, 1, p * 2 + 1); }; pair(this.master, r); if (both) pair(this.phones, q); } m.connect(D);
+  }
+  async second(place) {
+    const c = this.ctx; let s = this.pc; if (!s || s.id !== place.id) { this.dropSecond(); const x = new AudioContext({ sinkId: place.id || '', sampleRate: c.sampleRate, latencyHint: 'interactive' }); s = this.pc = { x, id: place.id, feed: c.createMediaStreamDestination() }; s.src = x.createMediaStreamSource(s.feed.stream); let bad; const failed = new Promise((_, no) => { bad = no; x.onerror = () => no(new Error('no-device')); }); const up = x.resume(); await Promise.race([up, failed, new Promise((_, no) => setTimeout(() => no(new Error('no-device')), 4000))]); bad && failed.catch(() => {}); if (this.pc !== s) return; }
+    try { s.src.disconnect(); s.m && s.m.disconnect(); } catch { /* fresh */ } this.phones.connect(s.feed); const D = s.x.destination, p = place.pair && place.pair * 2 + 2 <= D.maxChannelCount ? place.pair : 0; D.channelCount = Math.min(D.maxChannelCount, p * 2 + 2); D.channelInterpretation = p ? 'discrete' : 'speakers'; this.outs.phones = { ...place, pair: p };
+    if (!p) { s.src.connect(D); return; } const m = (s.m = s.x.createChannelMerger(p * 2 + 2)), sp = s.x.createChannelSplitter(2); s.src.connect(sp); sp.connect(m, 0, p * 2); sp.connect(m, 1, p * 2 + 1); m.connect(D);
+  }
+  dropSecond() { const s = this.pc; this.pc = null; if (s) { try { this.phones.disconnect(s.feed); } catch { /* not wired */ } s.x.close().catch(() => {}); } }
+  get hasPhones() { return !!(this.outs && this.outs.phones); }
+  // How many sockets a device offers. Opens it for a moment to look.
+  async channels(id) { if (!id || id === this.sink) return this.ctx.destination.maxChannelCount; if (this.pc && this.pc.id === id) return this.pc.x.destination.maxChannelCount; let x; try { x = new AudioContext({ sinkId: id }); await Promise.race([x.resume(), new Promise(r => setTimeout(r, 900))]); return x.destination.maxChannelCount; } catch { return 2; } finally { x && x.close().catch(() => {}); } }
+  // Headphone balance: 0 is only the next song, 1 is only what the room hears.
+  setCueMix(v) { this.cueMix = v = clamp(v); const t = this.ctx.currentTime; this.cueBus.gain.setTargetAtTime(0.9 * Math.cos(v * Math.PI / 2), t, 0.01); this.roomToPhones.gain.setTargetAtTime(Math.sin(v * Math.PI / 2), t, 0.01); }
+  peak(which) { const a = which ? this.phoneMeter : this.roomMeter, b = (this.pb ||= new Float32Array(512)); a.getFloatTimeDomainData(b); let m = 0; for (const v of b) m = Math.max(m, Math.abs(v)); return m; }
   // A short two-note chime, to hear which speaker is which.
-  chime(cue) { const c = this.ctx, t = c.currentTime + 0.03; [660, 880].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t + i * 0.16); g.gain.linearRampToValueAtTime(0.4, t + i * 0.16 + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.16 + 0.5); o.connect(g); g.connect(cue ? this.cueBus : this.master); o.start(t + i * 0.16); o.stop(t + i * 0.16 + 0.55); }); }
+  chime(cue) { const c = this.ctx, t = c.currentTime + 0.03; [660, 880].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t + i * 0.16); g.gain.linearRampToValueAtTime(0.4, t + i * 0.16 + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.16 + 0.5); o.connect(g); g.connect(cue ? this.phones : this.master); o.start(t + i * 0.16); o.stop(t + i * 0.16 + 0.55); }); }
   sfx(buffer, gain = 1, loop = false) { const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = buffer; s.loop = loop; g.gain.value = gain; s.connect(g); g.connect(this.crowdBus); s.start(); return { s, g }; }
 }
 

@@ -6,8 +6,8 @@ const store = {
 };
 
 class Jobs {
-  constructor(n = 2) { this.n = 0; this.wait = new Map(); const u = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' })); this.ws = Array.from({ length: n }, () => { const w = new Worker(u); w.load = 0; w.onmessage = ({ data }) => { w.load--; const p = this.wait.get(data.n); this.wait.delete(data.n); data.error ? p.no(new Error(data.error)) : p.ok(data); }; return w; }); }
-  run(m, tr = []) { const w = this.ws.reduce((a, b) => (b.load < a.load ? b : a)); w.load++; m.n = ++this.n; return new Promise((ok, no) => { this.wait.set(m.n, { ok, no }); w.postMessage(m, tr); }); }
+  constructor(n = 2) { this.n = 0; this.wait = new Map(); const u = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' })); this.ws = Array.from({ length: n }, () => { const w = new Worker(u); w.load = 0; w.has = []; w.onmessage = ({ data }) => { w.load--; const p = this.wait.get(data.n); this.wait.delete(data.n); data.error ? p.no(new Error(data.error)) : p.ok(data); }; return w; }); }
+  run(m, tr = []) { const own = m.cmd === 'starter' && this.ws.find(w => w.has.includes(m.id)), w = own || this.ws.reduce((a, b) => (b.load < a.load ? b : a)); if (m.cmd === 'starter') w.has = [m.id, ...w.has.filter(x => x !== m.id)].slice(0, KEEP); w.load++; m.n = ++this.n; return new Promise((ok, no) => { this.wait.set(m.n, { ok, no }); w.postMessage(m, tr); }); }
 }
 
 function parseKey(s) {
@@ -111,6 +111,8 @@ class Library {
   pool(source) { const own = i => !i.starter && (!i.rb || i.ok) && !i.bad && i.bpm > 0; if (source === 'mine') return this.items.filter(own); const l = this.lists.find(l => l.id === source); if (l) { const s = new Set(l.ids); return this.items.filter(i => s.has(i.id) && own(i)); } return this.items.filter(i => i.starter); }
   sourceName(source) { const l = this.lists.find(l => l.id === source); return l ? l.name : source === 'mine' ? 'All your music' : 'Starter tracks'; }
 
+  // Render a starter track ahead of time. The worker keeps the last few.
+  warm(item, ctx) { if (item.starter && !this.jobs.ws.some(w => w.has.includes(item.id))) this.jobs.run({ cmd: 'starter', id: item.id, sr: ctx.sampleRate, warm: true }).catch(() => {}); }
   // Audio plus analysis, ready for a deck.
   async audio(item, ctx) {
     if (item.starter) { const r = await this.jobs.run({ cmd: 'starter', id: item.id, sr: ctx.sampleRate }); return { L: r.L, R: r.R, info: r.info }; }

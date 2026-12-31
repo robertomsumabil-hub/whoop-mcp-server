@@ -1,5 +1,5 @@
 // Shared helpers. Loaded in the page, in the worker and in the Node tests.
-const TAU = Math.PI * 2;
+const TAU = Math.PI * 2, KEEP = 3; // records each worker keeps pressed
 const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };

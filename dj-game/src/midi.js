@@ -9,7 +9,7 @@ const pads = (st, n0) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => ['pad' + (i + 1), st,
 
 const PRESETS = [
   { name: 'Pioneer DDJ', match: /DDJ-?(FLX4|400|200|SB3|SB2|FLX2|FLX6|RB)/i, checked: /FLX4|400|200|SB3|SB2/i, lights: true, map: () => buildMap([
-    ['x.fader', 0xb6, 0x1f, { lsb: 0x3f }], ['x.browse', 0xb6, 0x40, { rel: 'signed' }], ['0.load', 0x96, 0x46], ['1.load', 0x96, 0x47], ['0.filter', 0xb6, 0x17, { lsb: 0x37 }], ['1.filter', 0xb6, 0x18, { lsb: 0x38 }],
+    ['x.fader', 0xb6, 0x1f, { lsb: 0x3f }], ['x.browse', 0xb6, 0x40, { rel: 'signed' }], ['x.press', 0x96, 0x41], ['x.cuemix', 0xb6, 0x0c, { lsb: 0x2c }], ['0.load', 0x96, 0x46], ['1.load', 0x96, 0x47], ['0.filter', 0xb6, 0x17, { lsb: 0x37 }], ['1.filter', 0xb6, 0x18, { lsb: 0x38 }],
     ...perDeck(d => [['play', 0x90 + d, 0x0b], ['cue', 0x90 + d, 0x0c], ['sync', 0x90 + d, 0x58], ['pfl', 0x90 + d, 0x54], ['touch', 0x90 + d, 0x36], ['turn', 0xb0 + d, 0x22, { rel: 'centre', tick: 1.8 / 720 }], ['bend', 0xb0 + d, 0x21, { rel: 'centre', tick: 1.8 / 720 }], ['bend', 0xb0 + d, 0x23, { rel: 'centre', tick: 1.8 / 720 }],
       ['tempo', 0xb0 + d, 0x00, { lsb: 0x20 }], ['vol', 0xb0 + d, 0x13, { lsb: 0x33 }], ['trim', 0xb0 + d, 0x04, { lsb: 0x24 }], ['high', 0xb0 + d, 0x07, { lsb: 0x27 }], ['mid', 0xb0 + d, 0x0b, { lsb: 0x2b }], ['low', 0xb0 + d, 0x0f, { lsb: 0x2f }], ...pads(d ? 0x99 : 0x97, 0)])]) },
   { name: 'Hercules Inpulse', match: /Inpulse ?(200|300|500)|Starlight/i, lights: true, map: () => buildMap([

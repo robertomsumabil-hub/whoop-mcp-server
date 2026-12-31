@@ -47,10 +47,10 @@ class Guide {
   checks(s) {
     const { A, B, x } = s, cut = this.tech === 'cut', near = (v, t, e = 0.1) => Math.abs(v - t) <= e, L = [];
     const add = (id, ok, text, who, c, v) => L.push({ id, ok: !!ok, text, who, c, v });
-    add('A.play', A.playing, 'Press play on {A}', 'A', 'play'); add('A.vol', A.vol > 0.85, '{A} fader up', 'A', 'vol', 1);
+    add('A.play', A.playing, 'Press play on {A}', 'A', 'play'); add('A.vol', A.vol > 0.85, '{A} fader up', 'A', 'vol', 1); add('B.load', B.loaded, 'Pick the next song for {B}', 'B', 'load');
     if (A.low != null) add('A.low', near(A.low, 0.5, 0.14), '{A} low in the middle', 'A', 'low', 0.5); add('A.filter', near(A.filter, 0.5, 0.05), '{A} filter in the middle', 'A', 'filter', 0.5);
     add('x', cut ? x < 0.04 : near(x, 0.5, 0.12), cut ? 'Crossfader all the way to {A}' : 'Crossfader in the middle', 'X', 'x', cut ? 0 : 0.5);
-    add('B.load', B.loaded, 'Load a track to {B}', 'B', 'load'); if (B.loaded) {
+    if (B.loaded) {
       add('B.vol', cut ? B.vol > 0.85 : B.vol < 0.07, cut ? '{B} fader up' : '{B} fader down', 'B', 'vol', cut ? 1 : 0); add('B.low', cut ? near(B.low, 0.5, 0.14) : B.low < 0.1, cut ? '{B} low in the middle' : '{B} low all the way down', 'B', 'low', cut ? 0.5 : 0); add('B.filter', near(B.filter, 0.5, 0.05), '{B} filter in the middle', 'B', 'filter', 0.5);
       const r = tempoRatio(A.bpm, B.bpm), d = A.bpm * r - B.bpm; add('tempo', Math.abs(d) < 0.13, this.sync ? 'Press Sync on {B}' : `Match {B}\u2019s tempo${Math.abs(d) < 0.13 ? '' : `: ${Math.abs(d).toFixed(1)} BPM too ${d > 0 ? 'slow, slide toward +' : 'fast, slide toward \u2212'}`}`, 'B', this.sync ? 'sync' : 'tempo', B.tempoWant);
       if (this.phase !== 'run') add('B.cue', !B.playing && Math.abs(wrap(B.beat, 16)) < 0.3, B.playing ? 'Press Cue on {B} to send it back' : 'Press the first pad on {B} to go to its start', 'B', B.playing ? 'cue' : 'pad1');

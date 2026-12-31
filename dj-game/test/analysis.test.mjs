@@ -31,6 +31,6 @@ if (process.env.TRACK) {
     await Promise.all([0, 1, 2, 3].map(async () => { while (ids.length) { const id = ids.shift(), { stdout } = await run(process.execPath, [me], { env: { ...process.env, TRACK: id, NODE_TEST_CONTEXT: '' } }); out.push(JSON.parse(stdout.match(/RESULT(.*)/)[1])); } }));
     for (const r of out) console.log(`${r.id.padEnd(13)} bpm${r.bpmErr.toFixed(3)} ${r.ms.toFixed(1)}ms bar+${r.bar} phrase+${r.phrase} key ${r.key}>${r.got} peak ${r.peak.toFixed(2)} rms ${r.rms.toFixed(2)} cues ${r.cues}`);
     for (const r of out) { assert.ok(Math.abs(r.bpmErr) < 0.02, r.id + ' bpm'); assert.ok(Math.abs(r.ms) < 5, r.id + ' phase'); assert.equal(r.bar, 0, r.id + ' downbeat'); assert.equal(r.bad, 0); assert.ok(r.peak < 1); assert.ok(!r.bent); }
-    assert.ok(out.filter(r => r.match >= 76).length >= 7, 'keys within a mixable step');
+    assert.ok(out.filter(r => r.match >= 76).length >= X.STARTERS.length * 0.8, 'keys within a mixable step');
   });
 }

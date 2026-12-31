@@ -3,6 +3,7 @@
 const { chromium } = require('playwright'); const path = require('path'), assert = require('assert');
 let file = 'file://' + path.resolve(__dirname, '../hold-the-floor.html'); const scenario = process.argv[2], shots = process.env.SHOTS;
 const fake = () => {
+  localStorage['htf:outs'] ??= '{"room":{"id":"","pair":0},"phones":null}'; // the sound check has been done
   const input = { name: 'DDJ-FLX4', state: 'connected', onmidimessage: null }, pos = {}, out = { name: 'DDJ-FLX4', sent: [], hello: [], deny: false, send(b) { if (b[0] === 0xf0 && this.deny) throw new Error('InvalidAccessError'); if (b[0] < 0xf0 && b[1] !== 0x7f) return this.sent.push(b); this.hello.push(b.map(x => x.toString(16)).join(' ')); /* reports every position each time it is asked */ setTimeout(() => { for (const k in pos) abs(...k.split(',').map(Number), pos[k], true); }); } };
   window.HW = { input, out, pos };
   navigator.requestMIDIAccess = async o => { if (out.block && o && o.sysex) throw new Error('blocked'); return { sysexEnabled: !!(o && o.sysex), inputs: new Map([['1', input]]), outputs: new Map([['1', out]]) }; }; window.OUT = out;
