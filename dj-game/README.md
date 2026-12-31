@@ -100,8 +100,9 @@ To open every level at once, use the switch under
 
 Playlists, beat grids, keys, ratings and hot cues come across. Press **Use in my
 levels** on a playlist and the levels are played with those songs. The export is a
-snapshot: export again after you change your library. Streaming songs are left out
-because they are locked.
+snapshot: export again after you change your library. Streamed songs
+(Spotify, TIDAL and the like) are locked, so they cannot play here. Playlists that hold
+some are listed with how many can play, and a button copies the names of the rest.
 
 Nothing is uploaded. The songs are read from your disk while you play.
 

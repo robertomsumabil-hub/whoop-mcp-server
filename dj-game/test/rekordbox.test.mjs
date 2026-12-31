@@ -18,7 +18,13 @@ test('reads tracks, folders of playlists, both key types, and skips what cannot 
   const t = r.tracks[0]; assert.equal(t.title, 'One "Club" Mix > 5'); assert.equal(t.artist, 'A & B'); assert.equal(t.path, 'C:/Music/A & B/One.mp3'); assert.equal(t.stars, 4); assert.equal(t.energy, 0.7); assert.equal(t.cues.length, 2); assert.equal(t.cues[0].name, 'Drop');
   assert.ok(Math.abs(t.grid.first - (0.3 - 2 * 60 / 122)) < 1e-9, 'marker on beat 3 puts the 1 two beats earlier');
   assert.deepEqual(r.playlists.map(p => [p.path.join('/'), p.name, p.keys.join()]), [['Summer', 'Sunset', '2,1'], ['', 'By file', '2']]);
+  assert.deepEqual(r.locked.map(l => [l.name, l.ready, l.out, l.songs.map(s => s.title).join()]), [['Sunset', 2, 1, 'Stream']]);
   assert.throws(() => X.parseRekordbox('<plist></plist>'), /not-rekordbox/);
+});
+test('a playlist made only of streams is reported, not dropped', () => {
+  const r = X.parseRekordbox(file(`<COLLECTION>${track(1, 'One', 'file://localhostspotify:track:aaa')}${track(2, 'Two', 'file://localhostspotify:track:bbb')}<TRACK TrackID="4" Name="HORN" TotalTime="7" Location="file://localhost/C:/Music/HORN.wav"/></COLLECTION><PLAYLISTS><NODE Type="0" Name="ROOT"><NODE Name="Liked Songs" Type="1" KeyType="0"><TRACK Key="1"/><TRACK Key="2"/><TRACK Key="4"/></NODE><NODE Name="By place" Type="1" KeyType="1"><TRACK Key="file://localhostspotify:track:bbb"/></NODE></NODE></PLAYLISTS>`));
+  assert.equal(r.tracks.length, 0); assert.equal(r.playlists.length, 0);
+  assert.deepEqual(r.locked, [{ name: 'Liked Songs', ready: 0, out: 2, songs: [{ title: 'One', artist: 'A & B', bpm: 122, key: 'Am' }, { title: 'Two', artist: 'A & B', bpm: 122, key: 'Am' }] }, { name: 'By place', ready: 0, out: 1, songs: [{ title: 'Two', artist: 'A & B', bpm: 122, key: 'Am' }] }]);
 });
 test('many markers on a steady song become one grid; real drift stays bent', () => {
   const steady = X.rbGrid([0.025, 48.026, 48.525, 49.026, 49.525, 50.026].map((at, i) => ({ at, bpm: 120, beat: i < 2 ? 1 : ((i - 1) % 4) + 1 })));

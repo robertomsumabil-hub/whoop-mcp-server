@@ -27,7 +27,7 @@ function rbGrid(tempo) {
 function parseRekordbox(xml) {
   if (!/<DJ_PLAYLISTS[\s>]/.test(xml.slice(0, 4000))) throw new Error('not-rekordbox');
   const tag = /<(\/?)(TRACK|TEMPO|POSITION_MARK|NODE|COLLECTION|PLAYLISTS|PRODUCT)\b((?:[^>"]|"[^"]*")*?)(\/?)>/g, at = /([\w:]+)\s*=\s*"([^"]*)"/g;
-  const tracks = [], playlists = [], path = [], skipped = { streaming: 0, samples: 0 }; let cur = null, inLists = false, list = null, version = '', m;
+  const tracks = [], playlists = [], path = [], skipped = { streaming: 0, samples: 0 }, streams = new Map(), at0 = new Map(), short = new Set(); let cur = null, inLists = false, list = null, version = '', m;
   const attrs = s => { const o = {}; let a; at.lastIndex = 0; while ((a = at.exec(s))) o[a[1]] = unxml(a[2]); return o; };
   while ((m = tag.exec(xml))) {
     const [, close, name, raw, self] = m;
@@ -41,7 +41,7 @@ function parseRekordbox(xml) {
     } else if (name === 'TRACK') {
       if (close) { cur = null; continue; }
       const a = attrs(raw), file = rbPath(a.Location), secs = +a.TotalTime || 0; cur = null;
-      if (!file) { skipped.streaming++; continue; } if (secs && secs < 45) { skipped.samples++; continue; }
+      if (!file) { skipped.streaming++; streams.set(a.TrackID, { title: a.Name || 'Unknown song', artist: a.Artist || '', bpm: +a.AverageBpm || 0, key: a.Tonality || '' }); at0.set(a.Location, a.TrackID); continue; } if (secs && secs < 45) { skipped.samples++; short.add(a.TrackID).add(file); continue; }
       const e = (a.Comments || '').match(/energy\D{0,3}(\d{1,2})\b/i);
       const t = { rid: a.TrackID, title: a.Name || file.split('/').pop().replace(/\.\w+$/, ''), artist: a.Artist || 'Unknown artist', genre: a.Genre || '', bpm: +a.AverageBpm || 0, tonality: a.Tonality || '', duration: secs, size: +a.Size || 0, path: file, stars: Math.round((+a.Rating || 0) / 51), energy: e ? clamp(+e[1] / 10, 0.1, 1) : null, tempo: [], cues: [] };
       tracks.push(t); if (!self) cur = t;
@@ -49,9 +49,12 @@ function parseRekordbox(xml) {
     else if (cur && name === 'POSITION_MARK') { const a = attrs(raw); cur.cues.push({ sec: +a.Start, num: +(a.Num ?? -1), name: a.Name || '', loop: a.Type === '4' }); }
   }
   const byPath = new Map(tracks.map(t => [t.path, t.rid])), have = new Set(tracks.map(t => t.rid));
+  // Playlists holding songs that cannot be played here, so the page can say so instead of dropping them.
+  const locked = [];
+  for (const l of playlists) { const songs = [], ready = l.keys.filter(k => have.has(l.byPath ? byPath.get(rbPath(k)) : k)).length, out = l.keys.filter(k => !have.has(l.byPath ? byPath.get(rbPath(k)) : k) && !short.has(l.byPath ? rbPath(k) : k)); for (const k of out) { const s = streams.get(l.byPath ? at0.get(k) : k); if (s) songs.push(s); } if (out.length) locked.push({ name: l.name, ready, out: out.length, songs }); }
   for (const l of playlists) { l.keys = l.keys.map(k => (l.byPath ? byPath.get(rbPath(k)) : k)).filter(k => have.has(k)); delete l.byPath; }
   for (const t of tracks) { t.grid = rbGrid(t.tempo); delete t.tempo; if (!t.bpm && t.grid) t.bpm = t.grid.bpm; }
-  return { version, tracks, playlists: playlists.filter(l => l.keys.length), skipped };
+  return { version, tracks, playlists: playlists.filter(l => l.keys.length), locked: locked.sort((a, b) => b.out - a.out), skipped };
 }
 
 // The folders someone must open so the songs can be found, biggest first.
