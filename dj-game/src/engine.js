@@ -21,7 +21,7 @@ class Deck {
   // Reports sent before our latest jump are stale; `seq` filters them out.
   report(r) { if (r.seq !== this.seq) return; this.rep = r; if (this.playing && !r.playing && r.pos >= (this.len || 1) - 1) { this.playing = false; this.eng.onchange(this.id); } }
   load(track, L, R, info) {
-    this.track = track; this.info = info; this.grid = new Grid(info.grid); this.len = L.length; this.sr = this.eng.ctx.sampleRate; this.playing = false; this.loop = null; this.synced = false; this.echo = false; this.previewing = false; this.ended = false;
+    this.track = track; this.info = info; this.grid = new Grid(info.grid); this.len = L.length; this.sr = this.eng.ctx.sampleRate; this.playing = false; this.loop = null; this.synced = false; this.byHand = false; this.echo = false; this.previewing = false; this.ended = false;
     this.cue = Math.max(0, this.grid.timeOf(0)); this.hot = info.cues.map(c => c.sec); this.names = info.cues.map((c, i) => c.name || ['Start', 'Drop', 'Break', 'Out'][i]); this.startOff = null; this.dropBeat = info.drop ?? (info.cues[1] ? info.cues[1].beat : null); this.setTempo(this.tempo); this.setKnob('trim', this.k.trim); this.clearEcho();
     this.post({ t: 'load', L, R, pos: this.cue * this.sr, seq: ++this.seq }, [L.buffer, R.buffer]); this.rep = { pos: this.cue * this.sr, rate: 0, frame: 0, playing: false };
   }

@@ -29,6 +29,9 @@ test('the setup list names the first wrong control', () => {
   const g = new X.Guide('swap'), d = o => ({ loaded: true, playing: false, beat: 0, bpm: 120, vol: 0, low: 0.5, filter: 0.5, ...o }); g.tick(0.02, { A: d({ playing: true, vol: 1 }), B: d({ bpm: 122 }), x: 0.5 }); assert.equal(g.todo.id, 'B.low'); assert.deepEqual(g.targets(), [{ who: 'B', c: 'low', v: 0, now: true }]);
   g.tick(0.02, { A: d({ playing: true, vol: 1 }), B: d({ bpm: 122, low: 0 }), x: 0.5 }); assert.equal(g.todo.id, 'tempo'); g.tick(0.02, { A: d({ playing: true, vol: 1 }), B: d({ low: 0 }), x: 0.5 }); assert.equal(g.phase, 'count');
 });
+test('a song that happens to have the same tempo still needs Sync, unless it was matched by hand', () => {
+  const d = o => ({ loaded: true, playing: false, beat: 0, bpm: 120, vol: 0, low: 0, filter: 0.5, ...o }), at = held => { const g = new X.Guide('swap'); g.tick(0.02, { A: d({ playing: true, vol: 1, low: 0.5 }), B: d({ held }), x: 0.5 }); return g; }; assert.equal(at(false).todo.c, 'sync'); assert.equal(at(true).phase, 'count'); const n = new X.Guide('swap', { sync: false }); n.tick(0.02, { A: d({ playing: true, vol: 1, low: 0.5 }), B: d({ held: false }), x: 0.5 }); assert.equal(n.phase, 'count');
+});
 test('cue point puts the drop on the swap', () => { const g = new X.Guide('swap'); assert.equal(g.cueBeat(96), 64); assert.equal(g.cueBeat(0), 0); assert.equal(new X.Guide('swap', { sync: false }).cueBeat(128), 64); });
 
 test('with Sync, a start most of a beat late still lands on the 1 and is called late', () => {

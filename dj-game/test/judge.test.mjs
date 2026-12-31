@@ -47,3 +47,6 @@ test('crowd: good mixing lifts the room, silence and boredom kill it', () => {
   run(20); const b4 = c.hype, ev = run(300); assert.ok(ev.some(e => e.type === 'bored')); assert.ok(c.hype < b4 - 15);
   const e2 = run(60, { track: null, silent: true }); assert.ok(e2.some(e => e.type === 'cleared'), 'room clears, hype ' + c.hype);
 });
+test('a late cut loses points bit by bit', () => {
+  const J = new Judge(), deck = beat => ({ id: 0, trackId: 'a', title: 'a', playing: true, beat, bpm: 120, gain: 1, key: { pc: 9, minor: true }, shift: 0 }), at = late => J.gradeCut(deck(64 + late), { ...deck(160 + late), id: 1, trackId: 'b' }, 0, null), p = [0, 0.2, 0.4, 0.6, 0.9, 2].map(l => Math.round(at(l).parts.phrase)); console.log(p.join(' ')); assert.ok(p[0] === 100 && p[1] === 100 && p[2] > 80 && p[3] > 50 && p[3] < p[2] && p[4] < p[3] && p[5] <= 42); assert.match(at(0.5).notes.phrase, /0\.5 of a beat late/);
+});

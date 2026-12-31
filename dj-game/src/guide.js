@@ -55,7 +55,7 @@ class Guide {
     add('x', side ? x < 0.04 : near(x, 0.5, 0.12), side ? 'Crossfader all the way to {A}' : 'Crossfader in the middle', 'X', 'x', side ? 0 : 0.5);
     if (B.loaded) {
       add('B.vol', side ? B.vol > 0.85 : B.vol < 0.07, side ? '{B} fader up' : '{B} fader down', 'B', 'vol', side ? 1 : 0); add('B.low', cut ? near(B.low, 0.5, 0.14) : B.low < 0.1, cut ? '{B} low in the middle' : '{B} low all the way down', 'B', 'low', cut ? 0.5 : 0); add('B.filter', near(B.filter, 0.5, 0.05), '{B} filter in the middle', 'B', 'filter', 0.5);
-      const r = tempoRatio(A.bpm, B.bpm), d = A.bpm * r - B.bpm; add('tempo', Math.abs(d) < 0.13, this.sync ? 'Press Sync on {B}' : `Match {B}\u2019s tempo${Math.abs(d) < 0.13 ? '' : `: ${Math.abs(d).toFixed(1)} BPM too ${d > 0 ? 'slow, slide toward +' : 'fast, slide toward \u2212'}`}`, 'B', this.sync ? 'sync' : 'tempo', B.tempoWant);
+      const r = tempoRatio(A.bpm, B.bpm), d = A.bpm * r - B.bpm; /* the same tempo by luck is not the same as in time */ add('tempo', Math.abs(d) < 0.13 && (!this.sync || B.held !== false), this.sync ? 'Press Sync on {B}' : `Match {B}\u2019s tempo${Math.abs(d) < 0.13 ? '' : `: ${Math.abs(d).toFixed(1)} BPM too ${d > 0 ? 'slow, slide toward +' : 'fast, slide toward \u2212'}`}`, 'B', this.sync ? 'sync' : 'tempo', B.tempoWant);
       if (this.phase !== 'run') add('B.cue', !B.playing && Math.abs(wrap(B.beat, 16)) < 0.3, B.playing ? 'Press Cue on {B} to send it back' : 'Press the first pad on {B} to go to its start', 'B', B.playing ? 'cue' : 'pad1');
     }
     return L;

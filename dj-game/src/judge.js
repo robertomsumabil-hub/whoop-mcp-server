@@ -120,8 +120,9 @@ class Judge {
   gradeCut(A, B, gap, m) {
     const parts = {}, notes = {}, spb = 60 / A.bpm, abeat = A.beat + gap / spb, err = wrap(abeat - B.beat) * spb * 1000, silence = Math.max(0, gap - 0.03);
     parts.beat = gap < 2.5 ? beatPoints(err * 0.8) : 20; notes.beat = Math.abs(err) < 14 ? 'The beat never broke.' : `The beat jumped ${Math.abs(err).toFixed(0)} ms.`;
-    const land = b => { const p = Math.abs(wrap(b, 32)), q = Math.abs(wrap(b, 16)), r = Math.abs(wrap(b, 4)), s = Math.abs(wrap(b)); return p < 0.3 ? 100 : q < 0.3 ? 88 : r < 0.3 ? 70 : s < 0.2 ? 42 : 12; };
-    parts.phrase = (land(abeat) + land(B.beat)) / 2; notes.phrase = parts.phrase > 85 ? 'Cut on the phrase.' : parts.phrase > 60 ? 'Cut on the bar, not the phrase.' : 'Cut in the middle of a bar.';
+    // Dead on the 1 is full marks. A hand that is a little late loses points bit by bit, not all at once.
+    const land = b => Math.max(12, ...[[32, 100], [16, 88], [4, 70], [1, 42]].map(([n, top]) => { const d = Math.abs(wrap(b, n)); return d < 0.3 ? top : lerp(top, 12, clamp((d - 0.3) / 0.7)); })), slip = wrap(abeat, 16);
+    parts.phrase = (land(abeat) + land(B.beat)) / 2; notes.phrase = parts.phrase > 85 ? 'Cut on the phrase.' : Math.abs(slip) < 1 && Math.abs(slip) >= 0.3 ? `Cut ${Math.abs(slip).toFixed(1)} of a beat ${slip > 0 ? 'late' : 'early'}.` : parts.phrase > 60 ? 'Cut on the bar, not the phrase.' : 'Cut in the middle of a bar.';
     parts.bass = 100; notes.bass = 'No overlap, so no clash.'; const k = keyMatch(A.key, B.key, A.shift, B.shift); parts.key = lerp(86, k.score, 0.35); notes.key = k.label + '.';
     const jump = Math.abs(20 * Math.log10(clamp(B.gain / Math.max(0.1, A.gain), 0.05, 20)));
     parts.level = clamp(100 - silence * 70 - Math.max(0, jump - 2) * 9, 0, 100); notes.level = silence > 0.25 ? `${silence.toFixed(1)} s of silence.` : 'No gap.';

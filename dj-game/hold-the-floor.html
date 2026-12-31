@@ -688,8 +688,9 @@ class Judge {
   gradeCut(A, B, gap, m) {
     const parts = {}, notes = {}, spb = 60 / A.bpm, abeat = A.beat + gap / spb, err = wrap(abeat - B.beat) * spb * 1000, silence = Math.max(0, gap - 0.03);
     parts.beat = gap < 2.5 ? beatPoints(err * 0.8) : 20; notes.beat = Math.abs(err) < 14 ? 'The beat never broke.' : `The beat jumped ${Math.abs(err).toFixed(0)} ms.`;
-    const land = b => { const p = Math.abs(wrap(b, 32)), q = Math.abs(wrap(b, 16)), r = Math.abs(wrap(b, 4)), s = Math.abs(wrap(b)); return p < 0.3 ? 100 : q < 0.3 ? 88 : r < 0.3 ? 70 : s < 0.2 ? 42 : 12; };
-    parts.phrase = (land(abeat) + land(B.beat)) / 2; notes.phrase = parts.phrase > 85 ? 'Cut on the phrase.' : parts.phrase > 60 ? 'Cut on the bar, not the phrase.' : 'Cut in the middle of a bar.';
+    // Dead on the 1 is full marks. A hand that is a little late loses points bit by bit, not all at once.
+    const land = b => Math.max(12, ...[[32, 100], [16, 88], [4, 70], [1, 42]].map(([n, top]) => { const d = Math.abs(wrap(b, n)); return d < 0.3 ? top : lerp(top, 12, clamp((d - 0.3) / 0.7)); })), slip = wrap(abeat, 16);
+    parts.phrase = (land(abeat) + land(B.beat)) / 2; notes.phrase = parts.phrase > 85 ? 'Cut on the phrase.' : Math.abs(slip) < 1 && Math.abs(slip) >= 0.3 ? `Cut ${Math.abs(slip).toFixed(1)} of a beat ${slip > 0 ? 'late' : 'early'}.` : parts.phrase > 60 ? 'Cut on the bar, not the phrase.' : 'Cut in the middle of a bar.';
     parts.bass = 100; notes.bass = 'No overlap, so no clash.'; const k = keyMatch(A.key, B.key, A.shift, B.shift); parts.key = lerp(86, k.score, 0.35); notes.key = k.label + '.';
     const jump = Math.abs(20 * Math.log10(clamp(B.gain / Math.max(0.1, A.gain), 0.05, 20)));
     parts.level = clamp(100 - silence * 70 - Math.max(0, jump - 2) * 9, 0, 100); notes.level = silence > 0.25 ? `${silence.toFixed(1)} s of silence.` : 'No gap.';
@@ -915,7 +916,7 @@ class Guide {
     add('x', side ? x < 0.04 : near(x, 0.5, 0.12), side ? 'Crossfader all the way to {A}' : 'Crossfader in the middle', 'X', 'x', side ? 0 : 0.5);
     if (B.loaded) {
       add('B.vol', side ? B.vol > 0.85 : B.vol < 0.07, side ? '{B} fader up' : '{B} fader down', 'B', 'vol', side ? 1 : 0); add('B.low', cut ? near(B.low, 0.5, 0.14) : B.low < 0.1, cut ? '{B} low in the middle' : '{B} low all the way down', 'B', 'low', cut ? 0.5 : 0); add('B.filter', near(B.filter, 0.5, 0.05), '{B} filter in the middle', 'B', 'filter', 0.5);
-      const r = tempoRatio(A.bpm, B.bpm), d = A.bpm * r - B.bpm; add('tempo', Math.abs(d) < 0.13, this.sync ? 'Press Sync on {B}' : `Match {B}\u2019s tempo${Math.abs(d) < 0.13 ? '' : `: ${Math.abs(d).toFixed(1)} BPM too ${d > 0 ? 'slow, slide toward +' : 'fast, slide toward \u2212'}`}`, 'B', this.sync ? 'sync' : 'tempo', B.tempoWant);
+      const r = tempoRatio(A.bpm, B.bpm), d = A.bpm * r - B.bpm; /* the same tempo by luck is not the same as in time */ add('tempo', Math.abs(d) < 0.13 && (!this.sync || B.held !== false), this.sync ? 'Press Sync on {B}' : `Match {B}\u2019s tempo${Math.abs(d) < 0.13 ? '' : `: ${Math.abs(d).toFixed(1)} BPM too ${d > 0 ? 'slow, slide toward +' : 'fast, slide toward \u2212'}`}`, 'B', this.sync ? 'sync' : 'tempo', B.tempoWant);
       if (this.phase !== 'run') add('B.cue', !B.playing && Math.abs(wrap(B.beat, 16)) < 0.3, B.playing ? 'Press Cue on {B} to send it back' : 'Press the first pad on {B} to go to its start', 'B', B.playing ? 'cue' : 'pad1');
     }
     return L;
@@ -1223,6 +1224,8 @@ const Shop = {
   tidy(first) {
     const [a, b] = this.eng.decks, dr = this.drill; if (!a.track || !b.track) return; for (const d of [a, b]) { if (d.loop) { d.loop = null; d.post({ t: 'loop' }); } if (d.echo) d.clearEcho(); if (first) { d.cue = d.grid.timeOf(d.dropBeat); d.hot[0] = d.cue; d.seek(d.cue); } }
     if (first) a.play(true); if (dr.def.race === 'tempo') { a.pick = true; return; } if (dr.def.both && !b.playing) { b.seek(b.grid.timeOf(b.dropBeat + mod(a.beat() - a.dropBeat, 32))); b.play(true); } if (!dr.def.both && b.playing) { b.play(false); b.seek(b.cue); } b.sync(a, 0); b.pick = true; if (!dr.def.both || dr.def.noSync) b.synced = false;
+    // Deck 1 may only just have started. Line them up again once both are really running.
+    else setTimeout(() => this.drill === dr && a.playing && b.playing && b.sync(a, 0), 140);
   },
   drillTick(dt) {
     const dr = this.drill, G = this.guide, [a, b] = this.eng.decks; if (dr.busy || dr.over) return;
@@ -1301,7 +1304,7 @@ class Deck {
   // Reports sent before our latest jump are stale; `seq` filters them out.
   report(r) { if (r.seq !== this.seq) return; this.rep = r; if (this.playing && !r.playing && r.pos >= (this.len || 1) - 1) { this.playing = false; this.eng.onchange(this.id); } }
   load(track, L, R, info) {
-    this.track = track; this.info = info; this.grid = new Grid(info.grid); this.len = L.length; this.sr = this.eng.ctx.sampleRate; this.playing = false; this.loop = null; this.synced = false; this.echo = false; this.previewing = false; this.ended = false;
+    this.track = track; this.info = info; this.grid = new Grid(info.grid); this.len = L.length; this.sr = this.eng.ctx.sampleRate; this.playing = false; this.loop = null; this.synced = false; this.byHand = false; this.echo = false; this.previewing = false; this.ended = false;
     this.cue = Math.max(0, this.grid.timeOf(0)); this.hot = info.cues.map(c => c.sec); this.names = info.cues.map((c, i) => c.name || ['Start', 'Drop', 'Break', 'Out'][i]); this.startOff = null; this.dropBeat = info.drop ?? (info.cues[1] ? info.cues[1].beat : null); this.setTempo(this.tempo); this.setKnob('trim', this.k.trim); this.clearEcho();
     this.post({ t: 'load', L, R, pos: this.cue * this.sr, seq: ++this.seq }, [L.buffer, R.buffer]); this.rep = { pos: this.cue * this.sr, rate: 0, frame: 0, playing: false };
   }
@@ -2538,7 +2541,7 @@ const app = window.app = {
     if (c in d.k) return d.setKnob(c, v);
     if (this.mode === 'home' && c !== 'tempo') return; // the decks rest on the home screen
     switch (c) {
-      case 'tempo': { const t = v * 2 - 1; if (src === 'midi' && d.pick) { const was = d.hw; d.hw = t; if (Math.abs(t - d.tempo) > 0.03 && !(was != null && (was - d.tempo) * (t - d.tempo) < 0)) { if (performance.now() - (this.pickMsg || 0) > 4000 && performance.now() - this.midi.asked > 600) { this.pickMsg = performance.now(); this.toast(`Move deck ${d.id + 1}\u2019s tempo slider ${t < d.tempo ? 'toward +' : 'toward \u2212'} until it catches`); } return; } } d.pick = false; d.hw = t; d.setTempo(t); const o = this.eng.decks[1 - d.id]; if (o.synced && !d.synced) { o.follow(d); o.pick = true; } return; }
+      case 'tempo': { const t = v * 2 - 1; if (src === 'midi' && d.pick) { const was = d.hw; d.hw = t; if (Math.abs(t - d.tempo) > 0.03 && !(was != null && (was - d.tempo) * (t - d.tempo) < 0)) { if (performance.now() - (this.pickMsg || 0) > 4000 && performance.now() - this.midi.asked > 600) { this.pickMsg = performance.now(); this.toast(`Move deck ${d.id + 1}\u2019s tempo slider ${t < d.tempo ? 'toward +' : 'toward \u2212'} until it catches`); } return; } } d.pick = false; d.hw = t; d.setTempo(t); d.byHand = true; const o = this.eng.decks[1 - d.id]; if (o.synced && !d.synced) { o.follow(d); o.pick = true; } return; }
       case 'play': if (on) { const o = this.eng.decks[1 - d.id]; d.startOff = null; if (!d.playing && d.track && o.playing) { const lag = Math.min(0.2, ctx.outputLatency || 0); if (d.synced) d.startOff = wrap(o.beat() - d.beat() - lag * o.bpm / 60, 16); if (audible(o.snap()) > AUDIBLE) { this.again = { from: o.id, beat: o.beat(), cue: d.position(), ids: [o.track.id, d.track.id] }; if (!this.drill) { this.tape.dropMix(); this.tape.startMix(); } } if (lag > 0.004) d.seek(d.position() + lag * d.rate); } d.play(); if (d.playing && d.synced && o.playing) d.sync(o, this.guide && d.startOff != null && Math.abs(d.startOff) <= this.guide.reach ? d.startOff : null); if (!d.playing && !this.judge.mix) this.tape.dropMix(); this.emit({ type: d.playing ? 'play' : 'stop', deck: d.id }); } return;
       case 'cue': return on ? d.cueDown() : d.cueUp();
       case 'sync': if (on) { if ((this.les.def && this.les.def.noSync && !this.les.complete) || (this.drill && this.drill.def.noSync) || (this.lv && this.lv.L.sync === false)) return this.toast('Sync is off here. Use your hands.'); const o = this.eng.decks[1 - d.id]; if (d.playing && !o.playing && audible(d.snap()) > AUDIBLE) return this.toast(o.track && !o.spent ? `Deck ${d.id + 1} is the one they hear. Press Sync on deck ${o.id + 1}.` : `Deck ${d.id + 1} is on air. Load deck ${o.id + 1} first.`); if (!o.track) return this.toast(`Deck ${o.id + 1} is empty, so there is nothing to match`); d.sync(o); d.pick = true; this.paintDeck(d); } return;
@@ -2576,7 +2579,7 @@ const app = window.app = {
   // ---- the guide on screen
   guideState() {
     const G = this.guide, D2 = this.eng.decks, S = this.snap; if (this.drill) this.gf = 0; else if (G.phase === 'prep' || G.phase === 'count') { const a = S.map(audible); if (Math.max(...a) > AUDIBLE) this.gf = a[1] > a[0] ? 1 : 0; else if (D2[0].playing !== D2[1].playing) this.gf = D2[0].playing ? 0 : 1; else if (!D2[0].playing) this.gf = this.judge.solo > 0 ? 1 : 0; }
-    const f = this.gf, x = (this.eng.x + 1) / 2, one = d => ({ loaded: !!d.track && !d.loading && !d.spent, playing: d.playing, play: d.playing, touching: d.touching, beat: d.beat(), bpm: d.bpm || 120, vol: d.k.vol, low: d.k.low, filter: d.k.filter, echo: d.echo, loop: d.loop ? 1 : 0, startOff: d.startOff }), A = one(D2[f]), B = one(D2[1 - f]), b = D2[1 - f];
+    const f = this.gf, x = (this.eng.x + 1) / 2, one = d => ({ loaded: !!d.track && !d.loading && !d.spent, playing: d.playing, play: d.playing, touching: d.touching, beat: d.beat(), bpm: d.bpm || 120, vol: d.k.vol, low: d.k.low, filter: d.k.filter, echo: d.echo, loop: d.loop ? 1 : 0, startOff: d.startOff, held: d.synced || !!d.byHand }), A = one(D2[f]), B = one(D2[1 - f]), b = D2[1 - f];
     if (b.track && D2[f].track) { const r = tempoRatio(D2[f].bpm, b.grid.bpm); B.tempoWant = clamp((1 - (D2[f].bpm * r / b.grid.bpm - 1) / b.range) / 2); } return { A, B, x: f ? 1 - x : x, ms: this.judge.live ? this.judge.live.ms : null, lag: Math.min(0.2, this.eng.ctx.outputLatency || 0) * A.bpm / 60 };
   },
   guideTick(dt) {
