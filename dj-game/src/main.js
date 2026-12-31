@@ -36,7 +36,10 @@ const app = window.app = {
     const L = LEVELS[i]; if (!L) return; this.endPlay(); document.body.classList.add('playing-ui'); document.body.classList.remove('done'); $('#result').hidden = true; this.closePanels(); this.pick = i; this.club.setRoom(L.room); const lv = (this.lv = { i, L, run: { mixes: [], skips: 0, finished: false }, queue: [] });
     if (L.type === 'lesson') return this.startLesson(LESSONS.findIndex(l => l.id === L.lesson), lv);
     this.mode = 'level'; this.crowd = new Crowd('level', 0, Array.isArray(L.want) ? L.want[0] : L.want ?? 0.55); this.blind = this.ears || !!L.ears; this.guide = L.tech && L.help !== 'none' ? new Guide(L.tech, { sync: L.sync, help: L.help }) : null; this.resetDecks(L.tech === 'cut' ? -1 : 0);
-    const ids = this.songsFor(L); lv.queue = L.autoload ? ids.slice(2) : []; lv.busy = true; this.renderCard(); await this.loadPair(ids.slice(0, 2)); if (this.lv !== lv) return; lv.busy = false;
+    lv.busy = true; this.renderCard();
+    // A file can turn out to be gone or unreadable. Try other songs, then the starters, so a level always begins.
+    for (let k = 0; k < 4; k++) { const ids = k < 3 ? this.songsFor(L) : L.decks; lv.queue = L.autoload ? ids.slice(2) : []; const got = await this.loadPair(ids.slice(0, 2)); if (this.lv !== lv) return; if (got.every(Boolean)) break; }
+    lv.busy = false;
     const a = this.eng.decks[0]; if (a.track) { const b = Math.max(0, Math.round(((a.dropBeat ?? 128) - 128) / PHRASE) * PHRASE); a.cue = Math.max(0, a.grid.timeOf(b)); a.hot[0] = a.cue; a.seek(a.cue); }
     if (L.type === 'set') this.tape.startSet(); this.call(`Level ${i + 1}`, L.name); this.renderCard();
   },
@@ -65,8 +68,8 @@ const app = window.app = {
   async load(i, item, force) {
     const d = this.eng.decks[i]; if (!item || d.loading) return; if (!force && d.playing && audible(d.snap()) > AUDIBLE) return this.toast(`Deck ${i + 1} is live. Load the other deck.`);
     d.loading = item; $(`.deck[data-d="${i}"] .ti`).textContent = 'Loading ' + item.title; $(`.deck[data-d="${i}"] .by`).textContent = item.starter ? 'Pressing the record, a few seconds' : item.info ? item.artist : 'First listen, a few seconds';
-    try { const { L, R, info } = await this.lib.audio(item, this.eng.ctx); if (d.playing) d.play(false); if (item.gridFix) info.grid = item.gridFix; d.load(item, L, R, info); this.setCue(d); if (i === this.judge.solo && !this.eng.decks[1 - i].playing) this.judge.reset(); }
-    catch (e) { console.error(e); this.toast(`Could not load ${item.title}. ${{ missing: item.rb ? 'The file is not where rekordbox said. Open its folder again under Music.' : 'Import the file again.', locked: 'Chrome needs permission to read your music folder again. Open Music and press Open a folder.', unreadable: 'Chrome cannot read it. It may be locked, damaged or Apple Lossless.' }[e.message] || ''}`); } finally { d.loading = null; this.paintDeck(d); this.renderCrate(); }
+    try { const { L, R, info } = await this.lib.audio(item, this.eng.ctx); if (d.playing) d.play(false); if (item.gridFix) info.grid = item.gridFix; d.load(item, L, R, info); this.setCue(d); if (i === this.judge.solo && !this.eng.decks[1 - i].playing) this.judge.reset(); return true; }
+    catch (e) { console.warn(item.title, e.message); if (e.message === 'unreadable' || e.message === 'missing') item.bad = true; this.toast(`Could not load ${item.title}. ${{ missing: item.rb ? 'The file is not where rekordbox said. Open its folder again under Music.' : 'Import the file again.', locked: 'Chrome needs permission to read your music folder again. Open Music and press Open a folder.', unreadable: 'Chrome cannot read it. It may be locked, damaged or Apple Lossless.' }[e.message] || ''}`); } finally { d.loading = null; this.paintDeck(d); this.renderCrate(); }
   },
   // With the guide on, a track waits just before its drop so the drop lands on the swap.
   setCue(d) { if (!this.guide || !d.track || d.playing) return; d.cue = Math.max(0, d.grid.timeOf(this.guide.cueBeat(d.dropBeat))); d.hot[0] = d.cue; d.seek(d.cue); },
@@ -111,7 +114,8 @@ const app = window.app = {
   frame(now) {
     requestAnimationFrame(t => this.frame(t)); const real = (now - (this.last || now)) / 1000, dt = Math.min(1, real); this.last = now; this.tick++;
     // Scoring runs on real time however slowly the room draws. If it draws slowly, use fewer pixels.
-    if (real < 1) this.pace = lerp(this.pace || 0.016, real, 0.04); if (this.tick % 90 === 0 && this.pace > 0.03 && this.club.quality > 0.4) this.club.quality *= 0.75;
+    if (real < 1) this.pace = lerp(this.pace || 0.016, real, 0.04); // The room gives up sharpness before the page gives up smoothness. Full-screen views are judged apart from play.
+    const view = this.mode === 'home' || document.body.classList.contains('done') ? 'full' : 'play', Q = (this.q ??= { full: 1, play: 1 }); if (view !== this.qView) { this.qView = view; this.pace = 0.016; this.paceN = 0; } this.paceN++; if (this.paceN > 60 && this.pace > 0.0235 && Q[view] > 0.3) { Q[view] *= 0.8; this.paceN = 0; this.pace = 0.016; } this.club.quality = Q[view];
     this.paintMap(); if (this.mode === 'home') { this.club.frame(dt, { beat: now / 1000 * 2, hype: 0.72, energy: 0.7 + 0.2 * Math.sin(now / 4000), mix: 0.5 + 0.5 * Math.sin(now / 5200), playing: true }); return; }
     const E = this.eng, S = (this.snap = E.decks.map(d => d.snap())), vis = E.ctx.currentTime - Math.min(0.2, E.ctx.outputLatency || 0);
     for (const e of this.judge.tick(dt, S)) this.onJudge(e); this.guideTick(dt); this.levelTick();
@@ -187,7 +191,7 @@ const app = window.app = {
   onLevelMix(r) {
     const v = this.lv, L = v.L; if (v.over || v.run.mixes.length >= (L.mixes || 1)) return; const n = v.run.mixes.push(r), left = (L.mixes || 1) - n; if (Array.isArray(L.want) && left > 0) { const was = L.want[n - 1], w = L.want[n]; this.crowd.want = w; if (L.ask) this.nextT = setTimeout(() => this.lv === v && this.call(w < was ? 'They want to breathe' : 'They want it harder', `Find something around energy ${Math.round(w * 10)}`), 3600); }
     if (left <= 0) { this.finale = true; this.endT = setTimeout(() => this.lv === v && this.endLevel(), 5200); return; }
-    if (v.queue.length) { const it = this.lib.items.find(t => t.id === v.queue.shift()); setTimeout(() => { if (this.lv === v && it) { const d = this.eng.decks[r.fromDeck]; if (d.playing) d.play(false); this.load(r.fromDeck, it); } }, 2900); }
+    if (v.queue.length) { const it = this.lib.items.find(t => t.id === v.queue.shift()); setTimeout(() => { if (this.lv === v && it) { const d = this.eng.decks[r.fromDeck]; if (d.playing) d.play(false); this.load(r.fromDeck, it).then(ok => { if (!ok && this.lv === v) { v.queue = []; this.card = ''; } }); } }, 2900); }
   },
   // Keep the recording of the last transition, with a few seconds after it.
   keepTake(r) { const m = this.tape.mix; if (!m) return; setTimeout(async () => { if (this.tape.mix !== m) return; const b = await this.tape.endMix(); if (b) { r.take = this.take = b; if (this.report === r && $('#report').classList.contains('on')) { const x = $('#report [data-listen]'); if (x) x.hidden = false; } const y = $('#result [data-listen]'); if (y) y.hidden = false; } }, 2500); },

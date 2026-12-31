@@ -1232,7 +1232,7 @@ const GL_ROOM = `
     if(sd){float up=exp(-abs(fract(p.z/7.)-.5)*9.)*exp(-p.y*.32);return w*(.10+1.5*up*(.75+.25*kick))*brick(p.zy);}
     c=w*(.08+.42*exp(-p.y*.35));float s=step(abs(p.x-sign.x),sign.z)*step(abs(p.y-sign.y),sign.w);c=mix(c,w*.16,s)+signAt(p.xy);c+=vec3(1.,.72,.4)*1.2*step(abs(p.y-1.5),.05)*step(abs(p.x-9.),3.5);return c;}
 
-  float palm(vec2 p,float lean){p.x-=lean*p.y*p.y*.018;float s=smoothstep(.16,.08,abs(p.x)*(1.+p.y*.02))*step(0.,p.y)*step(p.y,9.);vec2 c=p-vec2(0.,9.);
+  float palm(vec2 p,float lean){if(abs(p.x-lean*1.46)>5.||p.y<0.||p.y>13.)return 0.;p.x-=lean*p.y*p.y*.018;float s=smoothstep(.16,.08,abs(p.x)*(1.+p.y*.02))*step(0.,p.y)*step(p.y,9.);vec2 c=p-vec2(0.,9.);
     for(int i=0;i<9;i++){float a=float(i)*.72-.35+.05*sin(time*.8+float(i)),dir=cos(a),x=c.x*sign2(dir);float len=1.9+1.6*abs(dir);if(x>0.&&x<len){float y=(.9+.5*sin(a*2.))*x-x*x*.42*(.8+.4*h1(float(i)));s=max(s,smoothstep(.34*(1.-x/len)+.05,.0,abs(c.y-y+.12*abs(fract(x*5.)-.5))));}}return s;}
 
   vec3 outdoor(vec3 d,out float t){
@@ -1275,19 +1275,20 @@ const GL_ROOM = `
     if(kind==0)c+=bulbs(d,-4.55,2.42,.2,.36,.5);
     float hz=exp(-pow(d.y*3.-.22,2.)*2.);c+=w*hz*(.10+.20*energy+.07*kick)*(out_?(kind==7?.7:.16):kind<3?.45:1.);
     c=c/(1.+.28*c);o=vec4(c+(h2(gl_FragCoord.xy+time)-.5)/200.,1.);}`.replace(/sign2\(/g, 'sign3(').replace('float rect(', 'float sign3(float x){return x<0.?-1.:1.;}\n  float rect(');
-const GL_PEOPLE_V = `uniform float size;layout(location=0) in vec4 a;layout(location=1) in vec4 b;out vec2 uv;out float dist,phone;out vec3 tint;out vec2 wx;
+const GL_PEOPLE_V = `uniform float size;layout(location=0) in vec4 a;layout(location=1) in vec4 b;out vec2 uv;flat out vec3 body,edge,haze,screen;
   void main(){int v=gl_VertexID;vec2 q=vec2(v&1,(v>>1)&1);float here=step(b.w,.06+hype*1.02);float liv=clamp(hype*1.15-.12+b.y*.35-.15,0.,1.);
     float ph=beat*(b.z>.82?.5:1.)+a.w*.1;float jump=pow(abs(sin(3.14159*ph)),1.5)*liv*(.05+.3*liv*energy);float sway=sin(3.14159*beat*.5+a.w*6.28)*(.05+.05*liv);
     float up=liv*(.35+.65*energy)+.12*sin(beat*.19+a.w*30.);float pose=up>.42+b.x*.5?(b.y>.55?2.:1.):(b.y<.09&&liv>.3?3.:(b.y>.93&&liv>.25?3.:0.));
     float kind_=floor(fract(a.w*7.31+b.x*3.)*8.);float hgt=(1.68+.24*b.x)*1.24*size;vec3 p=vec3(a.x,0.,a.z);
     vec3 fwd=normalize(vec3(eye.x-p.x,0.,eye.z-p.z)),r=vec3(fwd.z,0.,-fwd.x);p+=r*((q.x-.5)*hgt*.5+sway*q.y*1.3);p.y+=q.y*hgt+jump*size-(1.-here)*9.;
-    gl_Position=vp*vec4(p,1.);uv=vec2((kind_+(fract(a.w*13.)>.5?q.x:1.-q.x))/8.,(pose+1.-q.y)/4.);dist=length(eye-vec3(a.x,1.,a.z));phone=(pose==3.&&mod(kind_,3.)==0.)?1.:0.;tint=.55+.45*cos(vec3(0.,2.1,4.2)+a.w*50.);wx=vec2(a.x,a.z);}`;
-const GL_PEOPLE_F = `uniform sampler2D atlas;in vec2 uv;in float dist,phone;in vec3 tint;in vec2 wx;out vec4 o;
-  void main(){vec4 s=texture(atlas,uv);if(s.a<.35)discard;vec3 wash=washAt(wx.x);float f=exp(-dist*(dim.y>0.?max(air,.036):air*1.6)),near=smoothstep(24.,3.,dist);
-    vec3 c=wash*s.r*s.b*(.10+.42*near)*mix(vec3(1.),tint,.35)*(.75+.25*kick);c+=(mix(wash,vec3(1.),.22))*s.g*(.55+.5*kick)*(.3+.7*f);
-    c+=sun*(s.g*1.15+s.r*s.b*.20*mix(vec3(1.),tint,.5));if(kind<3)c+=vec3(1.,.62,.36)*s.r*s.b*(kind==0?.22:.13)*mix(vec3(1.),tint,.45);
-    if(phone>.5&&s.r>.97&&s.g<.5)c=vec3(.95,.97,1.);
-    vec3 fg=dim.y>0.?wash*.24*(.6+.6*energy):sun*.62+wash*(kind==7?.16:.05);o=vec4(mix(fg,c,mix(f,1.,.3)),smoothstep(.35,.6,s.a));}`;
+    gl_Position=vp*vec4(p,1.);uv=vec2((kind_+(fract(a.w*13.)>.5?q.x:1.-q.x))/8.,(pose+1.-q.y)/4.);float dist=length(eye-vec3(a.x,1.,a.z));vec3 one=vec3(1.),tint=.55+.45*cos(vec3(0.,2.1,4.2)+a.w*50.),wash=washAt(a.x);
+    float f=exp(-dist*(dim.y>0.?max(air,.036):air*1.6)),near=smoothstep(24.,3.,dist),m=mix(f,1.,.3);
+    body=(wash*(.10+.42*near)*mix(one,tint,.35)*(.75+.25*kick)+sun*.20*mix(one,tint,.5)+(kind<3?vec3(1.,.62,.36)*(kind==0?.22:.13)*mix(one,tint,.45):vec3(0.)))*m;
+    edge=(mix(wash,one,.22)*(.55+.5*kick)*(.3+.7*f)+sun*1.15)*m;haze=(dim.y>0.?wash*.24*(.6+.6*energy):sun*.62+wash*(kind==7?.16:.05))*(1.-m);
+    screen=(pose==3.&&mod(kind_,3.)==0.)?vec3(.95,.97,1.)*m:vec3(0.);}`;
+// Everything but the drawing itself is the same across one dancer, so the vertex shader has already worked it out.
+const GL_PEOPLE_F = `uniform sampler2D atlas;in vec2 uv;flat in vec3 body,edge,haze,screen;out vec4 o;
+  void main(){vec4 s=texture(atlas,uv);if(s.a<.35)discard;o=vec4((screen.x>0.&&s.r>.97&&s.g<.5?screen:body*(s.r*s.b)+edge*s.g)+haze,smoothstep(.35,.6,s.a));}`;
 const GL_BEAM_V = `uniform float laser;uniform vec4 rig;out vec2 q;out vec3 col;out float al;
   void main(){int i=gl_InstanceID,v=gl_VertexID;q=vec2(v&1,(v>>1)&1);float fi=float(i);vec3 A,B;float w0,w1,W=dim.x,Z=dim.z,k=rig.z/9.5;
     if(laser<.5){float side=mod(fi,2.)*2.-1.,row=floor(fi/2.),s=time*.23+fi*1.7;
@@ -1484,7 +1485,7 @@ class Library {
   }
 
   // Which tracks a level may draw from: 'starter', 'mine', or one playlist.
-  pool(source) { const own = i => !i.starter && (!i.rb || i.ok) && i.bpm > 0; if (source === 'mine') return this.items.filter(own); const l = this.lists.find(l => l.id === source); if (l) { const s = new Set(l.ids); return this.items.filter(i => s.has(i.id) && own(i)); } return this.items.filter(i => i.starter); }
+  pool(source) { const own = i => !i.starter && (!i.rb || i.ok) && !i.bad && i.bpm > 0; if (source === 'mine') return this.items.filter(own); const l = this.lists.find(l => l.id === source); if (l) { const s = new Set(l.ids); return this.items.filter(i => s.has(i.id) && own(i)); } return this.items.filter(i => i.starter); }
   sourceName(source) { const l = this.lists.find(l => l.id === source); return l ? l.name : source === 'mine' ? 'All your music' : 'Starter tracks'; }
 
   // Audio plus analysis, ready for a deck.
@@ -1904,13 +1905,15 @@ const Crate = {
   },
   browse(n) { if (!$('#p-crate').classList.contains('on')) { this.panel('crate'); if (this.src === 'add') { this.src = 'all'; this.renderCrate(); } } const l = this.view(); this.sel = clamp(this.sel + Math.sign(n), 0, Math.min(l.length, this.rows || ROWS) - 1); this.renderCrate(); const r = $('#p-crate tr.sel'); if (r) r.scrollIntoView({ block: 'nearest' }); },
   // Songs worth playing next, best first: in key, in tempo, right for the room.
-  suggest(n = 3) { const pool = this.lib.pool(store.get('source', 'starter')), on = new Set(this.eng.decks.map(d => d.track && d.track.id)), want = this.crowd.wants(); return pool.filter(t => !on.has(t.id) && !this.crowd.played.includes(t.id)).map(t => { const f = this.fit(t); return { t, f, s: (f ? f.s : 50) - Math.abs(t.energy - want) * 130 }; }).filter(o => !o.f || Math.abs(o.f.pct) < 9).sort((a, b) => b.s - a.s).slice(0, n); },
+  // A short playlist runs out, so the starters fill in, and after those a song may come round again.
+  suggest(n = 3) { const on = new Set(this.eng.decks.map(d => d.track && d.track.id)), want = this.crowd.wants(), from = pool => pool.filter(t => !on.has(t.id)).map(t => { const f = this.fit(t); return { t, f, s: (f ? f.s : 50) - Math.abs(t.energy - want) * 130 }; }).filter(o => !o.f || Math.abs(o.f.pct) < 9).sort((a, b) => b.s - a.s), out = [], fresh = o => !this.crowd.played.includes(o.t.id), own = from(this.lib.pool(store.get('source', 'starter'))), spare = from(this.lib.pool('starter')); for (const o of [...own.filter(fresh), ...spare.filter(fresh), ...own, ...spare]) if (out.length < n && !out.some(q => q.t.id === o.t.id)) out.push(o); return out; },
   // Songs for a level from the chosen source. Falls back to the starters.
   songsFor(L) {
     const src = store.get('source', 'starter'), n = L.autoload ? L.decks.length : 2; if (src === 'starter') return L.decks; const pool = this.lib.pool(src).filter(t => t.duration > 100 || !t.duration), recent = store.get('recent', []), want = Array.isArray(L.want) ? L.want[0] : L.want ?? 0.55;
     if (pool.length < 2) { this.toast('Not enough playable songs there, so this level uses the starter tracks.'); return L.decks; }
-    const pair = (a, b) => { const r = tempoRatio(a.bpm, b.bpm), pct = Math.abs(a.bpm * r / b.bpm - 1) * 100; return keyMatch(a.key, b.key).score - Math.max(0, pct - 1) * 12 - (recent.includes(b.id) ? 25 : 0) + Math.random() * 14; };
-    let best = null; for (let k = 0; k < Math.min(24, pool.length); k++) { const a = pool[Math.floor(Math.random() * pool.length)], line = [a]; let s = -Math.abs(a.energy - want) * 60 - (recent.includes(a.id) ? 25 : 0); while (line.length < n && line.length < pool.length) { const last = line.at(-1), nx = pool.filter(t => !line.includes(t)).map(t => [t, pair(last, t)]).sort((x, y) => y[1] - x[1])[0]; if (!nx) break; line.push(nx[0]); s += nx[1]; } if (line.length > 1 && (!best || s > best.s)) best = { s, line }; }
+    const gap = (a, b) => Math.abs(a.bpm * tempoRatio(a.bpm, b.bpm) / b.bpm - 1) * 100, pair = (a, b) => { const pct = gap(a, b); return keyMatch(a.key, b.key).score - Math.max(0, pct - 1) * 12 - (recent.includes(b.id) ? 25 : 0) + Math.random() * 14; };
+    let best = null; for (let k = 0; k < Math.min(24, pool.length); k++) { const a = pool[Math.floor(Math.random() * pool.length)], line = [a]; let s = -Math.abs(a.energy - want) * 60 - (recent.includes(a.id) ? 25 : 0); while (line.length < n && line.length < pool.length) { const last = line.at(-1), nx = pool.filter(t => !line.includes(t) && gap(last, t) < 8).map(t => [t, pair(last, t)]).sort((x, y) => y[1] - x[1])[0]; if (!nx) break; line.push(nx[0]); s += nx[1]; } if (line.length > 1 && (!best || s > best.s)) best = { s, line }; }
+    if (!best) { this.toast('Those songs are too far apart in tempo to blend, so this level uses the starter tracks.'); return L.decks; }
     store.set('recent', [...best.line.map(t => t.id), ...recent].slice(0, 16)); return best.line.map(t => t.id);
   },
 };
@@ -1954,7 +1957,10 @@ const app = window.app = {
     const L = LEVELS[i]; if (!L) return; this.endPlay(); document.body.classList.add('playing-ui'); document.body.classList.remove('done'); $('#result').hidden = true; this.closePanels(); this.pick = i; this.club.setRoom(L.room); const lv = (this.lv = { i, L, run: { mixes: [], skips: 0, finished: false }, queue: [] });
     if (L.type === 'lesson') return this.startLesson(LESSONS.findIndex(l => l.id === L.lesson), lv);
     this.mode = 'level'; this.crowd = new Crowd('level', 0, Array.isArray(L.want) ? L.want[0] : L.want ?? 0.55); this.blind = this.ears || !!L.ears; this.guide = L.tech && L.help !== 'none' ? new Guide(L.tech, { sync: L.sync, help: L.help }) : null; this.resetDecks(L.tech === 'cut' ? -1 : 0);
-    const ids = this.songsFor(L); lv.queue = L.autoload ? ids.slice(2) : []; lv.busy = true; this.renderCard(); await this.loadPair(ids.slice(0, 2)); if (this.lv !== lv) return; lv.busy = false;
+    lv.busy = true; this.renderCard();
+    // A file can turn out to be gone or unreadable. Try other songs, then the starters, so a level always begins.
+    for (let k = 0; k < 4; k++) { const ids = k < 3 ? this.songsFor(L) : L.decks; lv.queue = L.autoload ? ids.slice(2) : []; const got = await this.loadPair(ids.slice(0, 2)); if (this.lv !== lv) return; if (got.every(Boolean)) break; }
+    lv.busy = false;
     const a = this.eng.decks[0]; if (a.track) { const b = Math.max(0, Math.round(((a.dropBeat ?? 128) - 128) / PHRASE) * PHRASE); a.cue = Math.max(0, a.grid.timeOf(b)); a.hot[0] = a.cue; a.seek(a.cue); }
     if (L.type === 'set') this.tape.startSet(); this.call(`Level ${i + 1}`, L.name); this.renderCard();
   },
@@ -1983,8 +1989,8 @@ const app = window.app = {
   async load(i, item, force) {
     const d = this.eng.decks[i]; if (!item || d.loading) return; if (!force && d.playing && audible(d.snap()) > AUDIBLE) return this.toast(`Deck ${i + 1} is live. Load the other deck.`);
     d.loading = item; $(`.deck[data-d="${i}"] .ti`).textContent = 'Loading ' + item.title; $(`.deck[data-d="${i}"] .by`).textContent = item.starter ? 'Pressing the record, a few seconds' : item.info ? item.artist : 'First listen, a few seconds';
-    try { const { L, R, info } = await this.lib.audio(item, this.eng.ctx); if (d.playing) d.play(false); if (item.gridFix) info.grid = item.gridFix; d.load(item, L, R, info); this.setCue(d); if (i === this.judge.solo && !this.eng.decks[1 - i].playing) this.judge.reset(); }
-    catch (e) { console.error(e); this.toast(`Could not load ${item.title}. ${{ missing: item.rb ? 'The file is not where rekordbox said. Open its folder again under Music.' : 'Import the file again.', locked: 'Chrome needs permission to read your music folder again. Open Music and press Open a folder.', unreadable: 'Chrome cannot read it. It may be locked, damaged or Apple Lossless.' }[e.message] || ''}`); } finally { d.loading = null; this.paintDeck(d); this.renderCrate(); }
+    try { const { L, R, info } = await this.lib.audio(item, this.eng.ctx); if (d.playing) d.play(false); if (item.gridFix) info.grid = item.gridFix; d.load(item, L, R, info); this.setCue(d); if (i === this.judge.solo && !this.eng.decks[1 - i].playing) this.judge.reset(); return true; }
+    catch (e) { console.warn(item.title, e.message); if (e.message === 'unreadable' || e.message === 'missing') item.bad = true; this.toast(`Could not load ${item.title}. ${{ missing: item.rb ? 'The file is not where rekordbox said. Open its folder again under Music.' : 'Import the file again.', locked: 'Chrome needs permission to read your music folder again. Open Music and press Open a folder.', unreadable: 'Chrome cannot read it. It may be locked, damaged or Apple Lossless.' }[e.message] || ''}`); } finally { d.loading = null; this.paintDeck(d); this.renderCrate(); }
   },
   // With the guide on, a track waits just before its drop so the drop lands on the swap.
   setCue(d) { if (!this.guide || !d.track || d.playing) return; d.cue = Math.max(0, d.grid.timeOf(this.guide.cueBeat(d.dropBeat))); d.hot[0] = d.cue; d.seek(d.cue); },
@@ -2029,7 +2035,8 @@ const app = window.app = {
   frame(now) {
     requestAnimationFrame(t => this.frame(t)); const real = (now - (this.last || now)) / 1000, dt = Math.min(1, real); this.last = now; this.tick++;
     // Scoring runs on real time however slowly the room draws. If it draws slowly, use fewer pixels.
-    if (real < 1) this.pace = lerp(this.pace || 0.016, real, 0.04); if (this.tick % 90 === 0 && this.pace > 0.03 && this.club.quality > 0.4) this.club.quality *= 0.75;
+    if (real < 1) this.pace = lerp(this.pace || 0.016, real, 0.04); // The room gives up sharpness before the page gives up smoothness. Full-screen views are judged apart from play.
+    const view = this.mode === 'home' || document.body.classList.contains('done') ? 'full' : 'play', Q = (this.q ??= { full: 1, play: 1 }); if (view !== this.qView) { this.qView = view; this.pace = 0.016; this.paceN = 0; } this.paceN++; if (this.paceN > 60 && this.pace > 0.0235 && Q[view] > 0.3) { Q[view] *= 0.8; this.paceN = 0; this.pace = 0.016; } this.club.quality = Q[view];
     this.paintMap(); if (this.mode === 'home') { this.club.frame(dt, { beat: now / 1000 * 2, hype: 0.72, energy: 0.7 + 0.2 * Math.sin(now / 4000), mix: 0.5 + 0.5 * Math.sin(now / 5200), playing: true }); return; }
     const E = this.eng, S = (this.snap = E.decks.map(d => d.snap())), vis = E.ctx.currentTime - Math.min(0.2, E.ctx.outputLatency || 0);
     for (const e of this.judge.tick(dt, S)) this.onJudge(e); this.guideTick(dt); this.levelTick();
@@ -2105,7 +2112,7 @@ const app = window.app = {
   onLevelMix(r) {
     const v = this.lv, L = v.L; if (v.over || v.run.mixes.length >= (L.mixes || 1)) return; const n = v.run.mixes.push(r), left = (L.mixes || 1) - n; if (Array.isArray(L.want) && left > 0) { const was = L.want[n - 1], w = L.want[n]; this.crowd.want = w; if (L.ask) this.nextT = setTimeout(() => this.lv === v && this.call(w < was ? 'They want to breathe' : 'They want it harder', `Find something around energy ${Math.round(w * 10)}`), 3600); }
     if (left <= 0) { this.finale = true; this.endT = setTimeout(() => this.lv === v && this.endLevel(), 5200); return; }
-    if (v.queue.length) { const it = this.lib.items.find(t => t.id === v.queue.shift()); setTimeout(() => { if (this.lv === v && it) { const d = this.eng.decks[r.fromDeck]; if (d.playing) d.play(false); this.load(r.fromDeck, it); } }, 2900); }
+    if (v.queue.length) { const it = this.lib.items.find(t => t.id === v.queue.shift()); setTimeout(() => { if (this.lv === v && it) { const d = this.eng.decks[r.fromDeck]; if (d.playing) d.play(false); this.load(r.fromDeck, it).then(ok => { if (!ok && this.lv === v) { v.queue = []; this.card = ''; } }); } }, 2900); }
   },
   // Keep the recording of the last transition, with a few seconds after it.
   keepTake(r) { const m = this.tape.mix; if (!m) return; setTimeout(async () => { if (this.tape.mix !== m) return; const b = await this.tape.endMix(); if (b) { r.take = this.take = b; if (this.report === r && $('#report').classList.contains('on')) { const x = $('#report [data-listen]'); if (x) x.hidden = false; } const y = $('#result [data-listen]'); if (y) y.hidden = false; } }, 2500); },

@@ -108,7 +108,7 @@ class Library {
   }
 
   // Which tracks a level may draw from: 'starter', 'mine', or one playlist.
-  pool(source) { const own = i => !i.starter && (!i.rb || i.ok) && i.bpm > 0; if (source === 'mine') return this.items.filter(own); const l = this.lists.find(l => l.id === source); if (l) { const s = new Set(l.ids); return this.items.filter(i => s.has(i.id) && own(i)); } return this.items.filter(i => i.starter); }
+  pool(source) { const own = i => !i.starter && (!i.rb || i.ok) && !i.bad && i.bpm > 0; if (source === 'mine') return this.items.filter(own); const l = this.lists.find(l => l.id === source); if (l) { const s = new Set(l.ids); return this.items.filter(i => s.has(i.id) && own(i)); } return this.items.filter(i => i.starter); }
   sourceName(source) { const l = this.lists.find(l => l.id === source); return l ? l.name : source === 'mine' ? 'All your music' : 'Starter tracks'; }
 
   // Audio plus analysis, ready for a deck.

@@ -66,7 +66,7 @@ const GL_ROOM = `
     if(sd){float up=exp(-abs(fract(p.z/7.)-.5)*9.)*exp(-p.y*.32);return w*(.10+1.5*up*(.75+.25*kick))*brick(p.zy);}
     c=w*(.08+.42*exp(-p.y*.35));float s=step(abs(p.x-sign.x),sign.z)*step(abs(p.y-sign.y),sign.w);c=mix(c,w*.16,s)+signAt(p.xy);c+=vec3(1.,.72,.4)*1.2*step(abs(p.y-1.5),.05)*step(abs(p.x-9.),3.5);return c;}
 
-  float palm(vec2 p,float lean){p.x-=lean*p.y*p.y*.018;float s=smoothstep(.16,.08,abs(p.x)*(1.+p.y*.02))*step(0.,p.y)*step(p.y,9.);vec2 c=p-vec2(0.,9.);
+  float palm(vec2 p,float lean){if(abs(p.x-lean*1.46)>5.||p.y<0.||p.y>13.)return 0.;p.x-=lean*p.y*p.y*.018;float s=smoothstep(.16,.08,abs(p.x)*(1.+p.y*.02))*step(0.,p.y)*step(p.y,9.);vec2 c=p-vec2(0.,9.);
     for(int i=0;i<9;i++){float a=float(i)*.72-.35+.05*sin(time*.8+float(i)),dir=cos(a),x=c.x*sign2(dir);float len=1.9+1.6*abs(dir);if(x>0.&&x<len){float y=(.9+.5*sin(a*2.))*x-x*x*.42*(.8+.4*h1(float(i)));s=max(s,smoothstep(.34*(1.-x/len)+.05,.0,abs(c.y-y+.12*abs(fract(x*5.)-.5))));}}return s;}
 
   vec3 outdoor(vec3 d,out float t){
@@ -109,19 +109,20 @@ const GL_ROOM = `
     if(kind==0)c+=bulbs(d,-4.55,2.42,.2,.36,.5);
     float hz=exp(-pow(d.y*3.-.22,2.)*2.);c+=w*hz*(.10+.20*energy+.07*kick)*(out_?(kind==7?.7:.16):kind<3?.45:1.);
     c=c/(1.+.28*c);o=vec4(c+(h2(gl_FragCoord.xy+time)-.5)/200.,1.);}`.replace(/sign2\(/g, 'sign3(').replace('float rect(', 'float sign3(float x){return x<0.?-1.:1.;}\n  float rect(');
-const GL_PEOPLE_V = `uniform float size;layout(location=0) in vec4 a;layout(location=1) in vec4 b;out vec2 uv;out float dist,phone;out vec3 tint;out vec2 wx;
+const GL_PEOPLE_V = `uniform float size;layout(location=0) in vec4 a;layout(location=1) in vec4 b;out vec2 uv;flat out vec3 body,edge,haze,screen;
   void main(){int v=gl_VertexID;vec2 q=vec2(v&1,(v>>1)&1);float here=step(b.w,.06+hype*1.02);float liv=clamp(hype*1.15-.12+b.y*.35-.15,0.,1.);
     float ph=beat*(b.z>.82?.5:1.)+a.w*.1;float jump=pow(abs(sin(3.14159*ph)),1.5)*liv*(.05+.3*liv*energy);float sway=sin(3.14159*beat*.5+a.w*6.28)*(.05+.05*liv);
     float up=liv*(.35+.65*energy)+.12*sin(beat*.19+a.w*30.);float pose=up>.42+b.x*.5?(b.y>.55?2.:1.):(b.y<.09&&liv>.3?3.:(b.y>.93&&liv>.25?3.:0.));
     float kind_=floor(fract(a.w*7.31+b.x*3.)*8.);float hgt=(1.68+.24*b.x)*1.24*size;vec3 p=vec3(a.x,0.,a.z);
     vec3 fwd=normalize(vec3(eye.x-p.x,0.,eye.z-p.z)),r=vec3(fwd.z,0.,-fwd.x);p+=r*((q.x-.5)*hgt*.5+sway*q.y*1.3);p.y+=q.y*hgt+jump*size-(1.-here)*9.;
-    gl_Position=vp*vec4(p,1.);uv=vec2((kind_+(fract(a.w*13.)>.5?q.x:1.-q.x))/8.,(pose+1.-q.y)/4.);dist=length(eye-vec3(a.x,1.,a.z));phone=(pose==3.&&mod(kind_,3.)==0.)?1.:0.;tint=.55+.45*cos(vec3(0.,2.1,4.2)+a.w*50.);wx=vec2(a.x,a.z);}`;
-const GL_PEOPLE_F = `uniform sampler2D atlas;in vec2 uv;in float dist,phone;in vec3 tint;in vec2 wx;out vec4 o;
-  void main(){vec4 s=texture(atlas,uv);if(s.a<.35)discard;vec3 wash=washAt(wx.x);float f=exp(-dist*(dim.y>0.?max(air,.036):air*1.6)),near=smoothstep(24.,3.,dist);
-    vec3 c=wash*s.r*s.b*(.10+.42*near)*mix(vec3(1.),tint,.35)*(.75+.25*kick);c+=(mix(wash,vec3(1.),.22))*s.g*(.55+.5*kick)*(.3+.7*f);
-    c+=sun*(s.g*1.15+s.r*s.b*.20*mix(vec3(1.),tint,.5));if(kind<3)c+=vec3(1.,.62,.36)*s.r*s.b*(kind==0?.22:.13)*mix(vec3(1.),tint,.45);
-    if(phone>.5&&s.r>.97&&s.g<.5)c=vec3(.95,.97,1.);
-    vec3 fg=dim.y>0.?wash*.24*(.6+.6*energy):sun*.62+wash*(kind==7?.16:.05);o=vec4(mix(fg,c,mix(f,1.,.3)),smoothstep(.35,.6,s.a));}`;
+    gl_Position=vp*vec4(p,1.);uv=vec2((kind_+(fract(a.w*13.)>.5?q.x:1.-q.x))/8.,(pose+1.-q.y)/4.);float dist=length(eye-vec3(a.x,1.,a.z));vec3 one=vec3(1.),tint=.55+.45*cos(vec3(0.,2.1,4.2)+a.w*50.),wash=washAt(a.x);
+    float f=exp(-dist*(dim.y>0.?max(air,.036):air*1.6)),near=smoothstep(24.,3.,dist),m=mix(f,1.,.3);
+    body=(wash*(.10+.42*near)*mix(one,tint,.35)*(.75+.25*kick)+sun*.20*mix(one,tint,.5)+(kind<3?vec3(1.,.62,.36)*(kind==0?.22:.13)*mix(one,tint,.45):vec3(0.)))*m;
+    edge=(mix(wash,one,.22)*(.55+.5*kick)*(.3+.7*f)+sun*1.15)*m;haze=(dim.y>0.?wash*.24*(.6+.6*energy):sun*.62+wash*(kind==7?.16:.05))*(1.-m);
+    screen=(pose==3.&&mod(kind_,3.)==0.)?vec3(.95,.97,1.)*m:vec3(0.);}`;
+// Everything but the drawing itself is the same across one dancer, so the vertex shader has already worked it out.
+const GL_PEOPLE_F = `uniform sampler2D atlas;in vec2 uv;flat in vec3 body,edge,haze,screen;out vec4 o;
+  void main(){vec4 s=texture(atlas,uv);if(s.a<.35)discard;o=vec4((screen.x>0.&&s.r>.97&&s.g<.5?screen:body*(s.r*s.b)+edge*s.g)+haze,smoothstep(.35,.6,s.a));}`;
 const GL_BEAM_V = `uniform float laser;uniform vec4 rig;out vec2 q;out vec3 col;out float al;
   void main(){int i=gl_InstanceID,v=gl_VertexID;q=vec2(v&1,(v>>1)&1);float fi=float(i);vec3 A,B;float w0,w1,W=dim.x,Z=dim.z,k=rig.z/9.5;
     if(laser<.5){float side=mod(fi,2.)*2.-1.,row=floor(fi/2.),s=time*.23+fi*1.7;
