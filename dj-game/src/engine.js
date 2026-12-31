@@ -6,13 +6,14 @@ const SILENT = { id: 0, playing: false, beat: 0, bpm: 120, rate: 1, gain: 0, low
 class Deck {
   constructor(eng, id) {
     this.eng = eng; this.id = id; this.track = null; this.grid = null; this.info = null; this.playing = false; this.tempo = 0; this.range = 0.08; this.rep = { pos: 0, rate: 0, frame: 0 };
-    this.cue = 0; this.hot = [null, null, null, null]; this.loop = null; this.synced = false; this.echo = false; this.touching = false; this.previewing = false; this.seq = 1;
+    this.cue = 0; this.padMode = 'hot'; this.slip = null; this.inAt = null; this.hot = [null, null, null, null]; this.loop = null; this.synced = false; this.echo = false; this.touching = false; this.previewing = false; this.seq = 1;
     this.k = { trim: 0.5, high: 0.5, mid: 0.5, low: 0.5, filter: 0.5, vol: 0 }; this.pfl = false;
     const c = eng.ctx, G = v => { const g = c.createGain(); g.gain.value = v; return g; }, B = (type, f, q) => { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
     this.trimN = G(1); this.lowN = B('lowshelf', 230, 1); this.midN = B('peaking', 900, 0.55); this.highN = B('highshelf', 3200, 1); this.lp = B('lowpass', 20000, 0.8); this.hp = B('highpass', 10, 0.8);
-    this.dry = G(1); this.vol = G(0); this.xf = G(1); this.meter = c.createAnalyser(); this.meter.fftSize = 1024; this.cueSend = G(0);
+    this.dry = G(1); this.vol = G(0); this.gate = G(1); this.xf = G(1); this.meter = c.createAnalyser(); this.meter.fftSize = 1024; this.cueSend = G(0);
     this.send = G(0); this.delay = c.createDelay(2); this.fb = G(0.58); this.ehp = B('highpass', 280, 0.5); this.wet = G(0.8);
-    [this.trimN, this.lowN, this.midN, this.highN, this.lp, this.hp, this.dry, this.vol, this.xf, eng.mix].reduce((a, b) => (a.connect(b), b));
+    [this.trimN, this.lowN, this.midN, this.highN, this.lp, this.hp, this.dry, this.vol, this.gate, this.xf, eng.mix].reduce((a, b) => (a.connect(b), b));
+    this.fx = { echo: G(0), reverb: G(0), flanger: G(0) }; for (const k in this.fx) { this.xf.connect(this.fx[k]); this.fx[k].connect(eng.fx.in[k]); } this.cfx = G(0); this.xf.connect(this.cfx); this.cfx.connect(eng.fx.in.echo);
     this.hp.connect(this.meter); this.hp.connect(this.cueSend); this.cueSend.connect(eng.cueBus);
     this.vol.connect(this.send); this.send.connect(this.delay); this.delay.connect(this.ehp); this.ehp.connect(this.fb); this.fb.connect(this.delay); this.ehp.connect(this.wet); this.wet.connect(eng.mix);
     this.buf = new Float32Array(1024);
@@ -21,17 +22,18 @@ class Deck {
   // Reports sent before our latest jump are stale; `seq` filters them out.
   report(r) { if (r.seq !== this.seq) return; this.rep = r; if (this.playing && !r.playing && r.pos >= (this.len || 1) - 1) { this.playing = false; this.eng.onchange(this.id); } }
   load(track, L, R, info) {
-    this.track = track; this.info = info; this.grid = new Grid(info.grid); this.len = L.length; this.sr = this.eng.ctx.sampleRate; this.playing = false; this.loop = null; this.synced = false; this.byHand = false; this.echo = false; this.previewing = false; this.ended = false;
-    this.cue = Math.max(0, this.grid.timeOf(0)); this.hot = info.cues.map(c => c.sec); this.names = info.cues.map((c, i) => c.name || ['Start', 'Drop', 'Break', 'Out'][i]); this.startOff = null; this.dropBeat = info.drop ?? (info.cues[1] ? info.cues[1].beat : null); this.setTempo(this.tempo); this.setKnob('trim', this.k.trim); this.clearEcho();
+    this.track = track; this.info = info; this.grid = new Grid(info.grid); this.len = L.length; this.sr = this.eng.ctx.sampleRate; this.playing = false; this.loop = null; this.synced = false; this.byHand = false; this.echo = false; this.previewing = false; this.ended = false; this.slip = null; this.inAt = null; this.lastLoop = null;
+    this.cue = Math.max(0, this.grid.timeOf(0)); this.hot = info.cues.map(c => c.sec); while (this.hot.length < 8) this.hot.push(null); this.names = info.cues.map((c, i) => c.name || ['Start', 'Drop', 'Break', 'Out'][i]); this.startOff = null; this.dropBeat = info.drop ?? (info.cues[1] ? info.cues[1].beat : null); this.setTempo(this.tempo); this.setKnob('trim', this.k.trim); this.clearEcho();
     this.post({ t: 'load', L, R, pos: this.cue * this.sr, seq: ++this.seq }, [L.buffer, R.buffer]); this.rep = { pos: this.cue * this.sr, rate: 0, frame: 0, playing: false };
   }
   get duration() { return this.info ? this.info.duration : 0; }
   // Seconds into the track at audio time t (default: now).
-  position(t = this.eng.ctx.currentTime) { if (!this.track) return 0; const r = this.rep, p = r.frame ? r.pos + (t * this.sr - r.frame) * r.rate : r.pos; return clamp(p / this.sr, 0, this.duration); }
+  // During a roll, a brake or a reverse the song runs on silently underneath, and this is where it would be.
+  position(t = this.eng.ctx.currentTime) { if (!this.track) return 0; if (this.slip) return clamp(this.slip.p + (t - this.slip.t) * this.rate, 0, this.duration); const r = this.rep, p = r.frame ? r.pos + (t * this.sr - r.frame) * r.rate : r.pos; return clamp(p / this.sr, 0, this.duration); }
   beat(t) { return this.grid ? this.grid.beatAt(this.position(t)) : 0; }
   get rate() { return 1 + this.tempo * this.range; }
   get bpm() { return this.grid ? this.grid.bpmAt(this.position()) * this.rate : 0; }
-  play(on = !this.playing) { if (!this.track) return; if (on && this.position() >= this.duration - 0.05) this.seek(this.cue); this.playing = on; this.previewing = false; if (on && this.echo) this.clearEcho(); this.post({ t: 'play', on }); this.eng.onchange(this.id); }
+  play(on = !this.playing) { if (!this.track) return; if (this.slip) this.slipOff(); if (on && this.position() >= this.duration - 0.05) this.seek(this.cue); this.playing = on; this.previewing = false; if (on && this.echo) this.clearEcho(); this.post({ t: 'play', on }); this.eng.onchange(this.id); }
   // While playing, the jump carries the moment it was meant for, so both songs stay on the beat however long the message takes.
   seek(sec, onTime = this.playing) { if (!this.track) return; sec = clamp(sec, 0, this.duration); this.post({ t: 'seek', pos: sec * this.sr, seq: ++this.seq, at: onTime ? this.eng.ctx.currentTime * this.sr : null }); this.rep = { pos: sec * this.sr, frame: this.eng.ctx.currentTime * this.sr, rate: this.playing || this.previewing ? this.rate : 0, playing: this.playing }; }
   cueDown() {
@@ -48,10 +50,23 @@ class Deck {
   turn(sec) { if (this.touching) this.post({ t: 'turn', d: sec }); else this.nudge(sec * 0.12); }
   hotcue(i, clear) { if (!this.track) return; if (clear) this.hot[i] = null; else if (this.hot[i] == null) { const p = this.position(); this.hot[i] = Math.max(0, this.grid.timeOf(Math.round(this.grid.beatAt(p)))); } else this.seek(this.hot[i], false); this.eng.onchange(this.id); }
   setLoop(beats) {
-    if (!this.track) return; if (this.loop && this.loop.beats === beats) { this.loop = null; this.post({ t: 'loop' }); }
-    else { const b = Math.floor(this.beat() + 0.1), a = this.grid.timeOf(b), e = this.grid.timeOf(b + beats); this.loop = { beats, a, e }; this.post({ t: 'loop', a: a * this.sr, b: e * this.sr }); }
+    if (!this.track) return; if (this.slip) this.slipOff(); this.inAt = null; if (this.loop && this.loop.beats === beats) { this.lastLoop = this.loop; this.loop = null; this.post({ t: 'loop' }); }
+    else { const u = Math.min(1, beats), b = Math.floor(this.beat() / u + 0.1) * u, a = this.grid.timeOf(b), e = this.grid.timeOf(b + beats); this.loop = { beats, a, e }; this.post({ t: 'loop', a: a * this.sr, b: e * this.sr }); }
     this.eng.onchange(this.id);
   }
+  putLoop(b, beats) { const a = this.grid.timeOf(b), e = this.grid.timeOf(b + beats); this.loop = { beats, a, e }; this.post({ t: 'loop', a: a * this.sr, b: e * this.sr }); this.eng.onchange(this.id); }
+  // The loop buttons: mark a start, close it, leave it and come back, make it shorter or longer.
+  loopIn() { if (!this.track) return; if (this.loop) return this.setLoop(this.loop.beats); this.inAt = Math.round(this.beat()); if (!this.playing) this.seek(this.grid.timeOf(this.inAt)); }
+  loopOut() { if (!this.track || this.inAt == null) return; const b = this.inAt, n = Math.round(this.beat()) - b; this.inAt = null; if (n >= 1) this.putLoop(b, n); }
+  reloop() { if (!this.track) return; if (this.loop) return this.setLoop(this.loop.beats); const l = this.lastLoop; if (!l) return; const b = Math.round(this.grid.beatAt(l.a) * 8) / 8; this.putLoop(b, l.beats); this.seek(this.grid.timeOf(b + mod(this.beat() - b, l.beats))); }
+  scaleLoop(x) { const l = this.loop, n = l && l.beats * x; if (l && n >= 0.125 && n <= 64) this.putLoop(Math.round(this.grid.beatAt(l.a) * 8) / 8, n); }
+  // The next or previous marked place, keeping the beat if the song is running.
+  callCue(dir) { if (!this.track) return; const p = this.position(), l = this.hot.filter(h => h != null).sort((a, b) => a - b), h = dir > 0 ? l.find(x => x > p + 0.1) : l.filter(x => x < p - (this.playing ? 1 : 0.1)).pop(); if (h == null) return; if (this.playing) { const b = this.beat(); this.seek(this.grid.timeOf(Math.round(this.grid.beatAt(h)) + b - Math.floor(b))); } else { this.cue = h; this.seek(h); } this.eng.onchange(this.id); }
+  slipOn(kind, beats) {
+    if (!this.track || !this.playing) return; const p = this.position(); if (this.slip) this.post(this.slip.kind === 'roll' ? { t: 'loop' } : { t: 'mul', v: 1 }); this.slip = { kind, p, t: this.eng.ctx.currentTime, loop: this.slip ? this.slip.loop : this.loop };
+    if (kind === 'roll') { const b = Math.floor(this.grid.beatAt(p) / beats + 0.02) * beats; this.post({ t: 'loop', a: this.grid.timeOf(b) * this.sr, b: this.grid.timeOf(b + beats) * this.sr }); } else this.post({ t: 'mul', v: kind === 'rev' ? -1 : 0, sec: kind === 'brake' ? 0.9 : 0 });
+  }
+  slipOff() { const s = this.slip; if (!s) return; const p = this.position(); this.slip = null; if (s.kind === 'roll') { const l = s.loop; this.post(l ? { t: 'loop', a: l.a * this.sr, b: l.e * this.sr } : { t: 'loop' }); } else this.post({ t: 'mul', v: 1 }); this.seek(p); }
   jump(beats) { if (!this.track) return; const p = this.position(); this.seek(this.grid.timeOf(this.grid.beatAt(p) + beats)); }
   // `off` is how many beats off a phrase the start was. Given that, land on the phrase, not just on the nearest beat.
   sync(o, off = null) {
@@ -66,9 +81,9 @@ class Deck {
   setKnob(name, v) {
     this.k[name] = v = clamp(v); const t = this.eng.ctx.currentTime, s = (p, x, tc = 0.012) => p.setTargetAtTime(x, t, tc);
     if (name === 'trim') s(this.trimN.gain, db2((v - 0.5) * 24) * (this.info ? this.info.gain : 1));
-    else if (name === 'low') s(this.lowN.gain, eqGain(v)); else if (name === 'mid') s(this.midN.gain, eqGain(v) * 0.75); else if (name === 'high') s(this.highN.gain, eqGain(v));
+    else if (name === 'low') s(this.lowN.gain, Math.max(-60, eqGain(v) + this.eng.autoLow(this.id))); else if (name === 'mid') s(this.midN.gain, eqGain(v) * 0.75); else if (name === 'high') s(this.highN.gain, eqGain(v));
     else if (name === 'vol') s(this.vol.gain, v * v * (3 - 2 * v), 0.006);
-    else if (name === 'filter') { const f = this.filterHz(); s(this.lp.frequency, f.lp); s(this.hp.frequency, f.hp); const q = 0.8 + 3.2 * smooth(0.04, 0.3, Math.abs(v - 0.5)); s(this.lp.Q, v < 0.48 ? q : 0.8); s(this.hp.Q, v > 0.52 ? q : 0.8); }
+    else if (name === 'filter') { const f = this.filterHz(); s(this.lp.frequency, f.lp); s(this.hp.frequency, f.hp); const q = 0.8 + 3.2 * smooth(0.04, 0.3, Math.abs(v - 0.5)); s(this.lp.Q, v < 0.48 ? q : 0.8); s(this.hp.Q, v > 0.52 ? q : 0.8); s(this.cfx.gain, this.eng.smartCfx ? smooth(0.05, 0.4, Math.abs(v - 0.5)) * 0.7 : 0, 0.03); }
   }
   filterHz() { const v = this.k.filter; return { lp: v < 0.48 ? 20000 * Math.pow(120 / 20000, (0.48 - v) / 0.48) : 20000, hp: v > 0.52 ? 20 * Math.pow(6000 / 20, (v - 0.52) / 0.48) : 10 }; }
   setPfl(on) { this.pfl = on; this.cueSend.gain.setTargetAtTime(on ? 1 : 0, this.eng.ctx.currentTime, 0.01); this.eng.onchange(this.id); }
@@ -84,7 +99,7 @@ class Deck {
   // Snapshot for the judge.
   snap() {
     if (!this.track) return { ...SILENT, id: this.id }; const b = this.beat(), f = this.filterHz(), v = this.k.vol, playing = this.playing && !(this.touching);
-    const dry = this.echo && this.eng.ctx.currentTime > this.echoAt ? 0 : 1, lo = db2(eqGain(this.k.low)) / Math.sqrt(1 + (f.hp / 85) ** 4), hi = db2(eqGain(this.k.high)) / Math.sqrt(1 + (6000 / f.lp) ** 4), mi = db2(eqGain(this.k.mid) * 0.75) / Math.sqrt(1 + (f.hp / 700) ** 4) / Math.sqrt(1 + (900 / f.lp) ** 4);
+    const dry = this.echo && this.eng.ctx.currentTime > this.echoAt ? 0 : 1, lo = db2(eqGain(this.k.low) + this.eng.autoLow(this.id)) / Math.sqrt(1 + (f.hp / 85) ** 4), hi = db2(eqGain(this.k.high)) / Math.sqrt(1 + (6000 / f.lp) ** 4), mi = db2(eqGain(this.k.mid) * 0.75) / Math.sqrt(1 + (f.hp / 700) ** 4) / Math.sqrt(1 + (900 / f.lp) ** 4);
     return { id: this.id, trackId: this.track.id, title: this.track.title, playing, beat: b, bpm: this.bpm, rate: this.rate, gain: v * v * (3 - 2 * v) * this.eng.xfGain(this.id) * db2((this.k.trim - 0.5) * 24) * dry, low: lo, mid: mi, high: hi, lowNow: this.curveAt('low', b), energyNow: this.curveAt('energy', b), key: this.info.key, shift: semis(this.rate), sync: this.synced, cross: this.eng.xfGain(this.id), echo: this.echo, loop: this.loop && this.playing ? this.loop.beats : 0, filter: this.k.filter, gridConf: this.info.confidence.tempo };
   }
 }
@@ -97,7 +112,7 @@ class Engine {
     this.mix = G(1.06); this.cueBus = G(0.9); this.phones = G(1); this.roomToPhones = G(0); this.limit = c.createDynamicsCompressor(); Object.entries({ threshold: -4, knee: 3, ratio: 16, attack: 0.002, release: 0.12 }).forEach(([k, v]) => (this.limit[k].value = v));
     this.master = G(0.85); this.crowdBus = G(this.crowdVol); this.scope = c.createAnalyser(); this.scope.fftSize = 512; this.scope.smoothingTimeConstant = 0.6;
     this.duck = G(1); this.mix.connect(this.limit); this.limit.connect(this.duck); this.duck.connect(this.master); this.limit.gainDown = on => this.duck.gain.setTargetAtTime(on ? 0 : 1, c.currentTime, 0.05); this.crowdBus.connect(this.master); this.mix.connect(this.scope);
-    this.decks = [new Deck(this, 0), new Deck(this, 1)]; this.setX(0);
+    this.fx = new BeatFx(this); this.decks = [new Deck(this, 0), new Deck(this, 1)]; this.setX(0);
     const M = () => { const a = c.createAnalyser(); a.fftSize = 512; return a; }; this.roomMeter = M(); this.phoneMeter = M(); this.cueBus.connect(this.phones); this.duck.connect(this.roomToPhones); this.roomToPhones.connect(this.phones); this.setCueMix(0.5); await this.setOutputs();
     let ok = false;
     // A page opened from disk may only load a worklet from a data: address; some
@@ -109,7 +124,10 @@ class Engine {
     this.worklet = ok; for (const d of this.decks) for (const k in d.k) d.setKnob(k, d.k[k]);
   }
   xfGain(i, x = this.x) { const p = (x + 1) / 2; return Math.min(1, 1.18 * (i ? Math.sin(p * Math.PI / 2) : Math.cos(p * Math.PI / 2))); }
-  setX(x) { this.x = clamp(x, -1, 1); const t = this.ctx.currentTime; for (const d of this.decks) d.xf.gain.setTargetAtTime(this.xfGain(d.id), t, 0.005); }
+  setX(x) { this.x = clamp(x, -1, 1); const t = this.ctx.currentTime; for (const d of this.decks) d.xf.gain.setTargetAtTime(this.xfGain(d.id), t, 0.005); if (this.smart) for (const d of this.decks) d.setKnob('low', d.k.low); }
+  // Smart Fader: the crossfader takes one bass out as it brings the other in.
+  autoLow(i) { if (!this.smart) return 0; const p = smooth(0.42, 0.58, (this.x + 1) / 2); return -44 * (i ? 1 - p : p); }
+  setSmart(on) { this.smart = on; for (const d of this.decks) d.setKnob('low', d.k.low); }
   // Where the sound goes. The room and the headphones each have a place: a device and a pair of
   // sockets on it. Same device: one context with four channels. Two devices: a second context that is
   // fed from the first. 'split' puts the room in the left ear and the headphones in the right.
