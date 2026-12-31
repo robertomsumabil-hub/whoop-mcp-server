@@ -132,6 +132,12 @@ class Engine {
     if (!p) { s.src.connect(D); return; } const m = (s.m = s.x.createChannelMerger(p * 2 + 2)), sp = s.x.createChannelSplitter(2); s.src.connect(sp); sp.connect(m, 0, p * 2); sp.connect(m, 1, p * 2 + 1); m.connect(D);
   }
   dropSecond() { const s = this.pc; this.pc = null; if (s) { try { this.phones.disconnect(s.feed); } catch { /* not wired */ } s.x.close().catch(() => {}); } }
+  // Four channels on the output in use: a controller with its own speaker and headphone sockets.
+  get four() { return !!this.ctx && !this.sink && this.ctx.destination.maxChannelCount >= 4; }
+  // The computer's own choice of output can change while the page is open. A fresh context sees the new one.
+  async probeFour() { let x; try { x = new AudioContext(); await Promise.race([x.resume(), new Promise(r => setTimeout(r, 700))]); return x.destination.maxChannelCount >= 4; } catch { return this.four; } finally { x && x.close().catch(() => {}); } }
+  // Let go of the default output and take it again, so its channel count is up to date.
+  async refreshDefault() { const c = this.ctx; if (!c.setSinkId || this.sink || (await this.probeFour()) === this.four) return; try { await c.setSinkId({ type: 'none' }); } catch { return; } await c.setSinkId('').catch(() => {}); }
   get hasPhones() { return !!(this.outs && this.outs.phones); }
   // How many sockets a device offers. Opens it for a moment to look.
   async channels(id) { if (!id || id === this.sink) return this.ctx.destination.maxChannelCount; if (this.pc && this.pc.id === id) return this.pc.x.destination.maxChannelCount; let x; try { x = new AudioContext({ sinkId: id }); await Promise.race([x.resume(), new Promise(r => setTimeout(r, 900))]); return x.destination.maxChannelCount; } catch { return 2; } finally { x && x.close().catch(() => {}); } }
