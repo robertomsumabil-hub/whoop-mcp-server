@@ -3,10 +3,10 @@ const Next = {
   // The deck whose song is over, or that never had one, while the other one plays.
   freeDeck() { const D2 = this.eng.decks; if (!D2) return null; const f = D2.find(d => d.spent) || D2.find(d => !d.track && !d.loading), o = f && D2[1 - f.id]; return f && o.track && o.playing && !o.spent ? f : null; },
   // Is it time to pick? Returns the deck to fill.
-  pickFor() { const v = this.lv, f = this.freeDeck(); if (!f || f.loading || this.judge.mix || this.les.def || this.finale) return null; if (v && (v.busy || v.over || v.L.type !== 'set' || v.queue.length || v.run.mixes.length >= v.L.mixes)) return null; return f; },
+  pickFor() { const v = this.lv, f = this.freeDeck(); if (!f || f.loading || this.judge.mix || this.les.def || this.drill || this.finale) return null; if (v && (v.busy || v.over || v.L.type !== 'set' || v.queue.length || v.run.mixes.length >= v.L.mixes)) return null; return f; },
   // The old song is out of the mix. Stop it, so the deck is plainly free, then bring the queued song.
   retire() {
-    const f = this.eng.decks.find(d => d.spent), v = this.lv; if (!f || this.judge.mix || this.settling || this.finale || !(v || this.guide || this.mode === 'night')) return;
+    const f = this.eng.decks.find(d => d.spent), v = this.lv; if (!f || this.judge.mix || this.settling || this.finale || this.drill || !(v || this.guide || this.mode === 'night')) return;
     if (f.playing && audible(f.snap()) <= AUDIBLE) { f.play(false); f.synced = false; if (f.loop) { f.loop = null; f.post({ t: 'loop' }); } }
     if (v && !v.over && v.queue.length && !f.playing && !f.loading) { const id = v.queue[0], it = this.lib.items.find(t => t.id === id); this.load(f.id, it).then(ok => { if (this.lv !== v) return; v.queue.shift(); if (!ok && f.spent) v.queue = []; this.warmNext(); }); }
   },
@@ -28,12 +28,14 @@ const Next = {
   },
   // Browse knob, its push button, and the two Load buttons.
   browse(n) {
+    if (this.drill) return this.lv ? undefined : this.tell('Push the knob for the next drill');
     if (this.lv && !this.les.def && (this.lv.L.autoload || this.lv.L.type !== 'set') && !$('#p-crate').classList.contains('on')) return this.tell('This level brings its own songs');
     const T = this.tray; if (T && T.list && !$('#p-crate').classList.contains('on')) { T.sel = clamp(T.sel + Math.sign(n), 0, T.list.length); return this.paintTray(); }
     if (!$('#p-crate').classList.contains('on')) { this.panel('crate'); if (this.src === 'add') this.src = 'all'; } const l = this.view(); let k = l.findIndex(t => t.id === this.selId); k = k < 0 ? 0 : clamp(k + Math.sign(n), 0, Math.min(l.length, this.rows || ROWS) - 1); this.selId = l[k] && l[k].id; this.renderCrate(); const r = $('#p-crate tr.sel'); if (r) r.scrollIntoView({ block: 'nearest' });
   },
   picked() { if ($('#p-crate').classList.contains('on')) return this.lib.items.find(t => t.id === this.selId); const T = this.tray; return T && T.list ? T.list[T.sel] || null : null; },
   pressLoad(i) {
+    if (this.drill) return this.tell('This drill brings its own songs');
     const it = this.picked(), D2 = this.eng.decks, T = this.tray; if (it) return this.loadTo(i ?? (this.freeDeck() || D2[1 - this.lead().id]).id, it); if ($('#p-crate').classList.contains('on')) return;
     // Nothing to choose right now, so say what is going on instead of covering the decks with a list.
     if (this.lv && !(T && T.list)) { const d = D2[i ?? 1 - this.lead().id], o = D2[1 - d.id], n = d.id + 1, air = d.playing && !d.spent && audible(d.snap()) > AUDIBLE; return this.tell(d.loading ? `${d.loading.title} is on its way` : air ? `Deck ${n} is on air.${o.track && !o.spent && !o.loading ? ` ${o.track.title} is ready on deck ${o.id + 1}.` : ''}` : d.track && !d.spent ? `${d.track.title} is already on deck ${n}` : 'The next song comes by itself'); }
@@ -44,7 +46,7 @@ const Next = {
   // The strip across the bottom of the room: what to play next.
   renderTray() {
     const el = $('#tray'), f = this.pickFor(), v = this.lv, D2 = this.eng.decks, C = this.crowd, coming = !f && v && v.L.type === 'set' && !this.judge.mix && D2 && !this.finale && D2.find(d => d.spent && (d.loading || v.queue.length)), done = v ? v.run.mixes.length : C.mixes.length;
-    const sig = this.mode === 'home' || this.les.def || (v && v.over) ? '' : f ? `pick${f.id}|${done}` : coming ? 'load' + (coming.loading || {}).id : ''; if (sig === this.traySig) return; this.traySig = sig; document.body.classList.toggle('tray-on', !!sig); el.hidden = !sig; if (!sig) { this.tray = null; return; }
+    const sig = this.mode === 'home' || this.les.def || this.drill || (v && v.over) ? '' : f ? `pick${f.id}|${done}` : coming ? 'load' + (coming.loading || {}).id : ''; if (sig === this.traySig) return; this.traySig = sig; document.body.classList.toggle('tray-on', !!sig); el.hidden = !sig; if (!sig) { this.tray = null; return; }
     if (coming) { const it = coming.loading || this.lib.items.find(t => t.id === v.queue[0]) || { title: '' }; this.tray = {}; el.innerHTML = `<div class="th"><b>Next up: ${esc(it.title)}</b><span>Coming to deck ${coming.id + 1} by itself. Get its fader and low down.</span></div><div class="spin"><i></i></div>`; return; }
     const S = this.suggest(4), want = C.wants(); this.tray = { list: S.map(s => s.t), sug: S, sel: 0, want, deck: f.id, asked: !!(v && Array.isArray(v.L.want)) }; this.warmNext(S.slice(0, 2).map(s => s.t.id)); this.paintTray();
   },

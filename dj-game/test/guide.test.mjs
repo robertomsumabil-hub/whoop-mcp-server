@@ -5,21 +5,21 @@ const X = load(['util.js', 'judge.js', 'crowd.js', 'guide.js'], ['Guide', 'TECHS
 
 // Two pretend decks and a pair of hands that follow the guide, `late` beats behind.
 function run(tech, { late = 0, sync = true, startOff = 0, sloppy = 0, dt = 1 / 60 } = {}) {
-  const g = new X.Guide(tech, { sync }), cut = tech === 'cut', bpm = 122, D = () => ({ loaded: true, playing: false, beat: 0, bpm, vol: 0, low: 0.5, filter: 0.5, echo: false, loop: 0 });
-  const A = { ...D(), playing: true, beat: 5, vol: 1 }, B = { ...D(), vol: cut ? 1 : 0, low: cut ? 0.5 : 0 }, s = { A, B, x: cut ? 0 : 0.5, ms: 4 }, ev = [], judge = new X.Judge(), J = [], curve = v => v * v * (3 - 2 * v), xg = (i, x) => Math.min(1, 1.18 * (i ? Math.sin(x * Math.PI / 2) : Math.cos(x * Math.PI / 2)));
-  let end = 0, loopAt = 0, echoT = 0; const key = { pc: 9, minor: true };
+  const g = new X.Guide(tech, { sync }), cut = tech === 'cut', side = !!X.TECHS[tech].side, bpm = 122, D = () => ({ loaded: true, playing: false, beat: 0, bpm, vol: 0, low: 0.5, filter: 0.5, echo: false, loop: 0 });
+  const A = { ...D(), playing: true, beat: 5, vol: 1 }, B = { ...D(), vol: side ? 1 : 0, low: cut ? 0.5 : 0 }, s = { A, B, x: side ? 0 : 0.5, ms: 4 }, ev = [], judge = new X.Judge(), J = [], curve = v => v * v * (3 - 2 * v), xg = (i, x) => Math.min(1, 1.18 * (i ? Math.sin(x * Math.PI / 2) : Math.cos(x * Math.PI / 2)));
+  let peek = null; let end = 0, loopAt = 0, echoT = 0; const key = { pc: 9, minor: true };
   for (let i = 0; i < 60 * 130 && !end; i++) {
     const b = dt * bpm / 60; if (A.playing) { A.beat += b; if (A.loop && A.beat >= loopAt + A.loop) A.beat -= A.loop; } if (B.playing) B.beat += b; if (A.echo) echoT += b;
     if (!B.playing && g.phase === 'count' && g.t >= startOff + late * 0.2 - 1e-9 && g.t < startOff + 2) B.playing = true;
     if (!B.playing && startOff && A.beat > 32 + startOff && g.anchor != null && !g.tried) { g.tried = true; B.playing = true; }
-    if (g.phase === 'run') for (const m of g.moves) { const t = g.t - late; if (t < m.at) continue; const o = m.who === 'A' ? A : B; if (m.c === 'x') s.x = 1; else if (m.c === 'echo') A.echo = true; else if (m.c === 'loop') { if (!A.loop) { A.loop = 8; loopAt = Math.floor(A.beat + 0.1); } } else if (m.kind === 'ride') o[m.c] = X.clamp(X.lerp(m.from, m.to, X.clamp((t - m.at) / m.len)) + sloppy * Math.sin(t * 1.3)); else if (m.kind === 'set') o[m.c] = m.to; }
-    ev.push(...g.tick(dt, s)); const snap = (d, id) => ({ id, trackId: 't' + id, title: 't' + id, playing: d.playing, beat: d.beat, bpm, rate: 1, gain: curve(d.vol) * xg(id, s.x) * (d.echo && echoT > 1 ? 0 : 1), low: d.filter > 0.6 ? 0.15 : d.low < 0.1 ? 0.01 : 1, mid: 1, high: 1, lowNow: 0.9, energyNow: 0.7, key, shift: 0, echo: d.echo, loop: d.loop, filter: d.filter });
-    for (const e of judge.tick(dt, [snap(A, 0), snap(B, 1)])) if (e.type === 'mix') J.push(e.result); if (g.phase === 'done' && J.length) end = 1;
+    if (g.phase === 'run') for (const m of g.moves) { const t = g.t - late; if (t < m.at) continue; const o = m.who === 'A' ? A : B; if (m.c === 'x') s.x = m.kind === 'ride' ? X.lerp(m.from, m.to, X.clamp((t - m.at) / m.len)) : 1; else if (m.c === 'echo') A.echo = true; else if (m.c === 'loop') { if (!A.loop) { A.loop = 8; loopAt = Math.floor(A.beat + 0.1); } } else if (m.kind === 'ride') o[m.c] = X.clamp(X.lerp(m.from, m.to, X.clamp((t - m.at) / m.len)) + sloppy * Math.sin(t * 1.3)); else if (m.kind === 'set') o[m.c] = m.to; }
+    ev.push(...g.tick(dt, s)); const snap = (d, id) => ({ id, trackId: 't' + id, title: 't' + id, playing: d.playing, beat: d.beat, bpm, rate: 1, gain: curve(d.vol) * xg(id, s.x) * (d.echo && echoT > 1 ? 0 : 1), low: d.filter > 0.6 ? 0.15 : d.low < 0.1 ? 0.01 : 1, mid: 1, high: 1, lowNow: 0.9, energyNow: 0.7, key, shift: 0, echo: d.echo, loop: d.loop, filter: d.filter, cross: xg(id, s.x) }), now = [snap(A, 0), snap(B, 1)];
+    for (const e of judge.tick(dt, now)) if (e.type === 'mix') J.push(e.result); peek = judge.peek(now) || peek; if (g.phase === 'done' && J.length) end = 1;
   }
-  return { g, ev, mix: J[0] };
+  return { g, ev, mix: J[0], peek };
 }
-for (const t of ['swap', 'long', 'filter', 'echo', 'loop', 'cut']) test(`${t}: following the guide exactly earns a top score`, () => {
-  const { g, mix, ev } = run(t); console.log(t, 'moves', g.accuracy, 'judge', mix && mix.score, JSON.stringify(mix && mix.parts), mix && mix.beats, X.techOf(mix)); assert.ok(g.accuracy >= 95, 'accuracy ' + g.accuracy + ' ' + JSON.stringify(g.moves.map(m => [m.label, m.verdict]))); assert.ok(mix.score >= 88, 'judge ' + mix.score); assert.equal(X.techOf(mix), t); assert.ok(!ev.some(e => e.type === 'offbeat'));
+for (const t of ['swap', 'long', 'filter', 'echo', 'loop', 'xfade', 'cut']) test(`${t}: following the guide exactly earns a top score`, () => {
+  const { g, mix, ev, peek } = run(t); if (t !== 'cut') assert.ok(Math.abs(peek.score - mix.score) <= 6, `live ${peek.score} final ${mix.score}`); console.log(t, 'moves', g.accuracy, 'live', peek && peek.score, 'judge', mix && mix.score, JSON.stringify(mix && mix.parts), mix && mix.beats, X.techOf(mix)); assert.ok(g.accuracy >= 95, 'accuracy ' + g.accuracy + ' ' + JSON.stringify(g.moves.map(m => [m.label, m.verdict]))); assert.ok(mix.score >= 88, 'judge ' + mix.score); assert.equal(X.techOf(mix), t); assert.ok(!ev.some(e => e.type === 'offbeat'));
 });
 test('two beats late on everything costs moves, and says so', () => { const { g, ev } = run('swap', { late: 2 }); assert.ok(g.accuracy < 80 && g.accuracy > 25, String(g.accuracy)); assert.ok(ev.some(e => e.type === 'move' && /late/i.test(e.text))); });
 test('shaky fader is marked uneven', () => { const { g } = run('swap', { sloppy: 0.35 }); assert.ok(g.moves.find(m => m.label === 'Fader up').pts < 82); });

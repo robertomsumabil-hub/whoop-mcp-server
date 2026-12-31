@@ -81,7 +81,7 @@ class Judge {
   sample(dt, decks) {
     const m = this.mix, A = decks[m.from], B = decks[1 - m.from], db = dt * A.bpm / 60;
     const ga = audible(A), gb = audible(B), w = Math.min(ga, gb) * db, ms = beatError(A, B);
-    m.beats += db; m.secs += dt; m.sync = m.sync || B.sync || A.sync; m.echo = m.echo || A.echo; if (A.echo) m.used.echo = 1; if (A.loop) m.used.loop = 1; if (Math.abs((A.filter ?? 0.5) - 0.5) > 0.2) m.used.filter = 1;
+    m.beats += db; m.secs += dt; m.sync = m.sync || B.sync || A.sync; m.echo = m.echo || A.echo; if (A.echo) m.used.echo = 1; if (A.loop) m.used.loop = 1; if ((A.cross ?? 1) < 0.5) m.used.cross = 1; if (Math.abs((A.filter ?? 0.5) - 0.5) > 0.2) m.used.filter = 1;
     m.w += w; m.beatSum += w * beatPoints(ms); m.late += w * ms;
     const p = phraseOffset(A, B); m.phr.set(p, (m.phr.get(p) || 0) + w);
     const la = bassOf(A), lb = bassOf(B);
@@ -112,6 +112,9 @@ class Judge {
     if (m.echo) { parts.beat = Math.max(parts.beat, 70); }
     return this.finish('Blend', m, parts, notes, B, { late, phraseOff: off, clash: m.clash, swap: m.swap });
   }
+
+  // How the blend in progress would score if it carried on like this. For the live meter only.
+  peek(decks) { const m = this.mix; if (!m || m.beats < 3 || !m.w) return null; const B = decks[1 - m.from], r = this.gradeBlend({ ...m }, { ...B, gain: Math.max(B.gain, m.ref) }); return { score: r.score, parts: r.parts, beats: r.beats, worst: r.worst }; }
 
   // A hard cut has no overlap, so it lives or dies on timing.
   gradeCut(A, B, gap, m) {

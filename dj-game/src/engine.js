@@ -84,7 +84,7 @@ class Deck {
   snap() {
     if (!this.track) return { ...SILENT, id: this.id }; const b = this.beat(), f = this.filterHz(), v = this.k.vol, playing = this.playing && !(this.touching);
     const dry = this.echo && this.eng.ctx.currentTime > this.echoAt ? 0 : 1, lo = db2(eqGain(this.k.low)) / Math.sqrt(1 + (f.hp / 85) ** 4), hi = db2(eqGain(this.k.high)) / Math.sqrt(1 + (6000 / f.lp) ** 4), mi = db2(eqGain(this.k.mid) * 0.75) / Math.sqrt(1 + (f.hp / 700) ** 4) / Math.sqrt(1 + (900 / f.lp) ** 4);
-    return { id: this.id, trackId: this.track.id, title: this.track.title, playing, beat: b, bpm: this.bpm, rate: this.rate, gain: v * v * (3 - 2 * v) * this.eng.xfGain(this.id) * db2((this.k.trim - 0.5) * 24) * dry, low: lo, mid: mi, high: hi, lowNow: this.curveAt('low', b), energyNow: this.curveAt('energy', b), key: this.info.key, shift: semis(this.rate), sync: this.synced, echo: this.echo, loop: this.loop && this.playing ? this.loop.beats : 0, filter: this.k.filter, gridConf: this.info.confidence.tempo };
+    return { id: this.id, trackId: this.track.id, title: this.track.title, playing, beat: b, bpm: this.bpm, rate: this.rate, gain: v * v * (3 - 2 * v) * this.eng.xfGain(this.id) * db2((this.k.trim - 0.5) * 24) * dry, low: lo, mid: mi, high: hi, lowNow: this.curveAt('low', b), energyNow: this.curveAt('energy', b), key: this.info.key, shift: semis(this.rate), sync: this.synced, cross: this.eng.xfGain(this.id), echo: this.echo, loop: this.loop && this.playing ? this.loop.beats : 0, filter: this.k.filter, gridConf: this.info.confidence.tempo };
   }
 }
 
@@ -93,7 +93,7 @@ class Engine {
   async start() {
     const c = this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); c.resume().catch(() => {});
     const G = v => { const g = c.createGain(); g.gain.value = v; return g; };
-    this.mix = G(0.82); this.cueBus = G(0.9); this.phones = G(1); this.roomToPhones = G(0); this.limit = c.createDynamicsCompressor(); Object.entries({ threshold: -4, knee: 3, ratio: 16, attack: 0.002, release: 0.12 }).forEach(([k, v]) => (this.limit[k].value = v));
+    this.mix = G(1.06); this.cueBus = G(0.9); this.phones = G(1); this.roomToPhones = G(0); this.limit = c.createDynamicsCompressor(); Object.entries({ threshold: -4, knee: 3, ratio: 16, attack: 0.002, release: 0.12 }).forEach(([k, v]) => (this.limit[k].value = v));
     this.master = G(0.85); this.crowdBus = G(this.crowdVol); this.scope = c.createAnalyser(); this.scope.fftSize = 512; this.scope.smoothingTimeConstant = 0.6;
     this.duck = G(1); this.mix.connect(this.limit); this.limit.connect(this.duck); this.duck.connect(this.master); this.limit.gainDown = on => this.duck.gain.setTargetAtTime(on ? 0 : 1, c.currentTime, 0.05); this.crowdBus.connect(this.master); this.mix.connect(this.scope);
     this.decks = [new Deck(this, 0), new Deck(this, 1)]; this.setX(0);

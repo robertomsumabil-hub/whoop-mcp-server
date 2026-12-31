@@ -22,7 +22,10 @@ const TECHS = {
   loop: { name: 'Loop and layer', len: 46, line: 'Freeze eight beats of the old track so it never runs out while you build.', moves: [
     [0, 0, 'B', 'play', 1, 'Play', 'Press play on {B}'], [0, 24, 'B', 'vol', [0, 1], 'Fader up', 'Ride {B}\u2019s fader up'], [16, 0, 'A', 'loop', 1, 'Loop 8', 'Press Loop 8 on {A}'],
     [32, 0, 'A', 'low', 0, 'Low out', 'Swap the bass: {A} low down, {B} low to the middle'], [32, 0, 'B', 'low', 0.5, 'Low in', 'Swap the bass: {A} low down, {B} low to the middle'], [32, 12, 'A', 'vol', [1, 0], 'Fader down', 'Take {A} out']] },
-  cut: { name: 'Cut on the drop', len: 33, line: 'No blend at all. One flick, exactly on the 1.', moves: [
+  xfade: { name: 'Crossfader blend', len: 48, side: true, line: 'Leave both faders up. One hand on the crossfader, one on the bass.', moves: [
+    [0, 0, 'B', 'play', 1, 'Play', 'Press play on {B}. Nobody hears it yet'], [0, 24, 'X', 'x', [0, 0.5], 'To the middle', 'Crossfader to the middle, slow and even'],
+    [32, 0, 'A', 'low', 0, 'Low out', 'Swap the bass: {A} low down, {B} low to the middle'], [32, 0, 'B', 'low', 0.5, 'Low in', 'Swap the bass: {A} low down, {B} low to the middle'], [32, 16, 'X', 'x', [0.5, 1], 'All the way', 'Crossfader the rest of the way to {B}']] },
+  cut: { name: 'Cut on the drop', len: 33, side: true, line: 'No blend at all. One flick, exactly on the 1.', moves: [
     [0, 0, 'B', 'play', 1, 'Play', 'Press play on {B}. Nobody hears it yet'], [32, 0, 'X', 'x', 1, 'Flick', 'Flick the crossfader all the way to {B}']] },
 };
 const PRESS = { play: 1, echo: 1, loop: 1 };
@@ -32,7 +35,7 @@ const VERDICTS = [['perfect', 100], ['good', 82], ['ok', 55], ['miss', 0]];
 
 class Guide {
   // sync false adds a phrase to lock the beat by hand before anyone hears it.
-  constructor(tech, { sync = true, help = 'full' } = {}) { this.tech = tech; this.def = TECHS[tech]; this.sync = sync; this.help = help; this.shift = sync ? 0 : 32; this.len = this.def.len + this.shift; this.misses = 0; this.reset(); }
+  constructor(tech, { sync = true, help = 'full' } = {}) { this.def = typeof tech === 'object' ? tech : TECHS[tech]; this.tech = this.def.id || tech; this.sync = sync; this.help = help; this.shift = sync ? 0 : 32; this.len = this.def.len + this.shift; this.misses = 0; this.reset(); }
   // How far from the 1 a start may be. After three misses in a row Sync does more of the work, so nobody gets stuck.
   get reach() { return !this.sync ? 0.5 : this.misses > 2 ? 2.5 : SNAP; }
   reset() {
@@ -45,13 +48,13 @@ class Guide {
 
   // Everything that must be true before the count-in. `v` is where the control belongs.
   checks(s) {
-    const { A, B, x } = s, cut = this.tech === 'cut', near = (v, t, e = 0.1) => Math.abs(v - t) <= e, L = [];
+    const { A, B, x } = s, cut = this.tech === 'cut', side = !!this.def.side, near = (v, t, e = 0.1) => Math.abs(v - t) <= e, L = [];
     const add = (id, ok, text, who, c, v) => L.push({ id, ok: !!ok, text, who, c, v });
     add('A.play', A.playing, 'Press play on {A}', 'A', 'play'); add('A.vol', A.vol > 0.85, '{A} fader up', 'A', 'vol', 1); add('B.load', B.loaded, 'Pick the next song for {B}', 'B', 'load');
     if (A.low != null) add('A.low', near(A.low, 0.5, 0.14), '{A} low in the middle', 'A', 'low', 0.5); add('A.filter', near(A.filter, 0.5, 0.05), '{A} filter in the middle', 'A', 'filter', 0.5);
-    add('x', cut ? x < 0.04 : near(x, 0.5, 0.12), cut ? 'Crossfader all the way to {A}' : 'Crossfader in the middle', 'X', 'x', cut ? 0 : 0.5);
+    add('x', side ? x < 0.04 : near(x, 0.5, 0.12), side ? 'Crossfader all the way to {A}' : 'Crossfader in the middle', 'X', 'x', side ? 0 : 0.5);
     if (B.loaded) {
-      add('B.vol', cut ? B.vol > 0.85 : B.vol < 0.07, cut ? '{B} fader up' : '{B} fader down', 'B', 'vol', cut ? 1 : 0); add('B.low', cut ? near(B.low, 0.5, 0.14) : B.low < 0.1, cut ? '{B} low in the middle' : '{B} low all the way down', 'B', 'low', cut ? 0.5 : 0); add('B.filter', near(B.filter, 0.5, 0.05), '{B} filter in the middle', 'B', 'filter', 0.5);
+      add('B.vol', side ? B.vol > 0.85 : B.vol < 0.07, side ? '{B} fader up' : '{B} fader down', 'B', 'vol', side ? 1 : 0); add('B.low', cut ? near(B.low, 0.5, 0.14) : B.low < 0.1, cut ? '{B} low in the middle' : '{B} low all the way down', 'B', 'low', cut ? 0.5 : 0); add('B.filter', near(B.filter, 0.5, 0.05), '{B} filter in the middle', 'B', 'filter', 0.5);
       const r = tempoRatio(A.bpm, B.bpm), d = A.bpm * r - B.bpm; add('tempo', Math.abs(d) < 0.13, this.sync ? 'Press Sync on {B}' : `Match {B}\u2019s tempo${Math.abs(d) < 0.13 ? '' : `: ${Math.abs(d).toFixed(1)} BPM too ${d > 0 ? 'slow, slide toward +' : 'fast, slide toward \u2212'}`}`, 'B', this.sync ? 'sync' : 'tempo', B.tempoWant);
       if (this.phase !== 'run') add('B.cue', !B.playing && Math.abs(wrap(B.beat, 16)) < 0.3, B.playing ? 'Press Cue on {B} to send it back' : 'Press the first pad on {B} to go to its start', 'B', B.playing ? 'cue' : 'pad1');
     }
@@ -67,7 +70,7 @@ class Guide {
         const off = B.startOff ?? wrap(A.beat - B.beat, 16); // whole phrases and half phrases both count as the 1
         if (Math.abs(off) <= this.reach) { this.misses = 0; this.begin(B, this.sync && B.startOff != null ? off : 0); const p = this.moves[0]; this.mark(p, off, ev); }
         else { this.phase = 'missed'; this.missT = 0; this.misses++; ev.push({ type: 'offbeat', beat: Math.floor(mod(A.beat + 0.5, PHRASE)) + 1, off, misses: this.misses }); }
-      } else if (this.phase === 'missed') { this.missT += dt * A.bpm / 60; if (!B.playing) this.phase = 'prep'; else if (this.missT > 8 || B.vol > 0.2) { this.begin(B); this.moves[0].state = 'miss'; this.moves[0].pts = 0; } }
+      } else if (this.phase === 'missed') { this.missT += dt * A.bpm / 60; if (!B.playing) this.phase = 'prep'; else if (this.missT > 8 || (this.def.side ? s.x > 0.2 : B.vol > 0.2)) { this.begin(B); this.moves[0].state = 'miss'; this.moves[0].pts = 0; } }
       else if (ready && A.playing) { if (this.anchor == null || A.beat > this.anchor + 0.5 || this.anchor - A.beat > PHRASE + 3) this.anchor = Math.ceil((A.beat + 1.5) / PHRASE) * PHRASE; this.phase = 'count'; this.t = A.beat - this.anchor; }
       else { this.phase = 'prep'; this.anchor = null; this.t = -99; }
       return ev;
@@ -92,7 +95,7 @@ class Guide {
   mark(m, e, ev) { this.close(m, Math.abs(e), TIGHT[m.c] || TIGHT.low, ev, e); }
   close(m, x, lim, ev, signed) {
     const k = x <= lim[0] ? 0 : x <= lim[1] ? 1 : x <= lim[2] ? 2 : 3; [m.verdict, m.pts] = VERDICTS[k]; m.state = m.verdict; m.off = signed;
-    const word = signed == null || k === 0 ? '' : signed > 0 ? 'late' : 'early'; ev && ev.push({ type: 'move', move: m, verdict: m.verdict, text: k === 0 ? 'Perfect' : k === 1 ? (word ? `Good, a touch ${word}` : 'Good') : k === 2 ? (word ? (word === 'late' ? 'Late' : 'Early') : 'Uneven') : m.kind === 'ride' ? 'Off the line' : word && x < 1 ? `Too ${word}` : 'Missed' });
+    const word = signed == null || k === 0 ? '' : signed > 0 ? 'late' : 'early'; ev && ev.push({ type: 'move', move: m, verdict: m.verdict, text: k === 0 ? 'Perfect' : k === 1 ? (word ? `Good, a touch ${word}` : 'Good') : k === 2 ? (word ? (word === 'late' ? 'Late' : 'Early') : 'Uneven') : m.kind === 'ride' ? 'Off the line' : word && x < 90 ? `Too ${word}` : 'Missed' });
   }
   // The blend is over, by our count or the judge's. Settle whatever is open.
   finish(ev = []) {
@@ -117,4 +120,4 @@ class Guide {
 }
 
 // Which technique a finished transition amounted to, judged from what happened.
-function techOf(r) { return r.kind === 'Cut' ? 'cut' : r.used.echo ? 'echo' : r.used.loop ? 'loop' : r.used.filter ? 'filter' : r.beats >= 60 ? 'long' : 'swap'; }
+function techOf(r) { return r.kind === 'Cut' ? 'cut' : r.used.echo ? 'echo' : r.used.loop ? 'loop' : r.used.filter ? 'filter' : r.used.cross ? 'xfade' : r.beats >= 60 ? 'long' : 'swap'; }

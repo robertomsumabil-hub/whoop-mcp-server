@@ -1,33 +1,23 @@
 // The home screen, the level results and the controller screen.
 const Home = {
-  // Live room behind, the climb along the bottom, the next thing to do on the left.
+  // Live room behind. The level you are about to play, the levels of its room, and all eight rooms.
   renderHome() {
-    const el = $('#home'), i = (this.pick ??= career.next()), L = LEVELS[i], R = ROOMS[L.room], open = career.open(i), m = this.midi, src = store.get('source', 'starter'), n = this.lib.pool(src).length, best = career.best(i), nothing = career.passed() === 0;
+    const el = $('#home'), i = (this.pick ??= career.next()), L = LEVELS[i], R = ROOMS[L.room], open = career.open(i), m = this.midi, src = store.get('source', 'starter'), n = this.lib.pool(src).length, best = career.best(i), S = career.stars(i), P = L.goals[0], low = s => s[0].toLowerCase() + s.slice(1), roomOn = career.roomOpen(L.room), before = L.room ? ROOMS[L.room - 1] : null;
     this.club.setRoom(L.room); this.club.say(this.started ? R.cap.toUpperCase() : 'HOLD THE FLOOR');
-    el.innerHTML = `<header><h1 class="wide">Hold the Floor<small><b>${esc(career.rank())}</b><span>${career.passed()} of ${LEVELS.length} levels</span><span>${star(true).replace('class="star', 'style="vertical-align:-3px" class="star')} ${career.total()}</span></small></h1><div class="chips">
+    const shut = !roomOn ? `Locked. Pass ${TO_OPEN} levels in ${before.cap} to open this room. You have ${career.passedIn(L.room - 1)}.` : `Locked. Pass level ${i} first.`;
+    el.innerHTML = `<header><h1 class="wide">Hold the Floor<small><b>${esc(career.rank())}</b><span>${career.passed()} of ${LEVELS.length} levels passed</span><span>${star(true).replace('class="star', 'style="vertical-align:-3px" class="star')} ${career.total()} of ${LEVELS.length * 3}</span></small></h1><div class="chips">
       <button class="chip ${m.device ? '' : 'want'}" data-panel="setup"><i class="dot ${m.device ? 'on' : ''}"></i><b>${m.device ? esc(m.device.slice(0, 26)) : 'Connect your controller'}</b><small>${m.device ? 'Connected. Check every knob' : 'Mouse and keyboard work too'}</small></button>
       <button class="chip" id="soundchip" data-panel="sound"><b></b><small></small></button>
-      <button class="chip" data-panel="crate"><b>${esc(this.lib.sourceName(src))}</b><small>${src === 'starter' ? 'Add yours, or bring in rekordbox' : `${n} songs in your levels`}</small></button></div></header>
-      <div id="pick"><div class="where">Level ${i + 1}, ${esc(R.name[0].toLowerCase() + R.name.slice(1))}</div><h2 class="wide">${esc(L.name)}</h2><p>${esc(open ? L.brief : `${R.line} Pass level ${i} to get in.`)}</p>
-        <ul class="goals">${L.goals.map((g, k) => `<li>${star(k < career.stars(i))}${esc(g.text)}</li>`).join('')}</ul>
-        <div class="play">${open ? `<button class="go" data-level="${i}">Play level ${i + 1}</button>` : `<button class="go" data-pick="${career.next()}">Go to level ${career.next() + 1}</button>`}<button data-start="free">Free play</button><button data-panel="learn">Lessons</button><button data-start="night">Club night</button>${nothing ? '' : '<button data-panel="stats">Progress</button>'}</div></div>
-      <ul id="rooms">${ROOMS.map((r, k) => { const ls = LEVELS.map((l, q) => [l, q]).filter(x => x[0].room === k), on = career.roomOpen(k); return `<li class="room ${k === L.room ? 'sel' : ''} ${on ? '' : 'shut'}"><button data-room="${k}" aria-label="${esc(r.name)}${on ? '' : ', locked'}"><span class="n">${esc(r.cap)}</span></button><div class="lv">${ls.map(([l, q]) => `<button data-pick="${q}" class="${q === i ? 'sel' : ''}" title="${esc(l.name)}" ${career.open(q) ? '' : 'disabled'}>${q + 1}${stars(career.stars(q))}</button>`).join('')}</div></li>`; }).join('')}</ul>`;
+      <button class="chip" data-panel="crate"><b>${esc(this.lib.sourceName(src))}</b><small>${src === 'starter' ? `${STARTERS.length} songs. Add yours, or rekordbox` : `${n} songs in your levels`}</small></button></div></header>
+      <div id="pick"><div class="where">Level ${i + 1}, ${esc(low(R.name))}. ${kindOf(L)}.</div><h2 class="wide">${esc(L.name)}</h2><p>${esc(open ? L.brief : shut)}</p>
+        <div class="crits"><div class="passbox ${S ? 'done' : ''}"><div class="pb1"><b>${S ? 'Passed' : 'To pass'}</b><span>${esc(P.text)}</span></div>${P.need ? `<div class="mbt"><i style="width:${best}%"></i><u style="left:${P.need}%"></u></div><small>${best ? `Your best is ${best}` : `${P.need} out of 100 gets you through`}</small>` : ''}</div>
+        <ul class="goals">${L.goals.slice(1).map((g, k) => `<li>${star(S > k + 1)}<span>${esc(g.text)}</span></li>`).join('')}<li><button class="link" data-panel="score">How scoring works</button></li></ul></div>
+        <div class="play">${open ? `<button class="go" data-level="${i}">Play level ${i + 1}</button>` : `<button class="go" data-pick="${career.next()}">Go to level ${career.next() + 1}</button>`}<button data-panel="shop">Workshop</button><button data-start="free">Free play</button><button data-start="night">Club night</button><button data-panel="learn">Lessons</button>${career.passed() ? '<button data-panel="stats">Progress</button>' : ''}</div></div>
+      <ul id="levels" aria-label="Levels in ${esc(low(R.name))}">${career.inRoom(L.room).map(q => { const l = LEVELS[q], on = career.open(q); return `<li><button data-pick="${q}" class="${q === i ? 'sel' : ''} ${on ? '' : 'shut'}" ${on ? '' : 'aria-label="' + esc(`Level ${q + 1}, ${l.name}, locked`) + '"'}><b class="no">${q + 1}</b><span class="ln">${esc(l.name)}</span><small>${kindOf(l)}</small>${on ? stars(career.stars(q)) : '<em>Locked</em>'}</button></li>`; }).join('')}</ul>
+      <ul id="rooms">${ROOMS.map((r, k) => { const on = career.roomOpen(k), got = career.inRoom(k).reduce((a, q) => a + career.stars(q), 0); return `<li class="room ${k === L.room ? 'sel' : ''} ${on ? '' : 'shut'}"><button data-room="${k}" aria-label="${esc(r.name)}${on ? `, ${got} of 15 stars` : ', locked'}"><span class="n">${esc(r.cap)}<i>${on ? `${star(true)}${got} of 15` : 'Locked'}</i></span></button></li>`; }).join('')}</ul>`;
     if (this.stills) $$('.room>button', el).forEach((b, k) => this.stills[k] && b.prepend(this.stills[k])); this.showSound();
   },
   goHome(pick) { this.endPlay(); this.mode = 'home'; this.pick = pick ?? career.next(); document.body.classList.remove('playing-ui', 'done'); $('#result').hidden = true; this.closePanels(); this.renderHome(); },
-
-  renderResult(res) {
-    const el = $('#result'), { i, L, g, saved, run, failed } = res, R = ROOMS[L.room], nx = i + 1 < LEVELS.length, worst = [...run.mixes].sort((a, b) => a.score - b.score)[0], opened = saved.newRoom != null ? ROOMS[saved.newRoom] : null;
-    const title = g.pass ? (g.stars === 3 ? 'Held the floor' : 'Level passed') : failed ? 'The floor emptied' : 'Not yet';
-    el.innerHTML = `<div><div class="big3" role="img" aria-label="${g.stars} of 3 stars">${[0, 1, 2].map(k => star(k < g.stars).replace('<svg ', `<svg style="--i:${k}" `)).join('')}</div><h2 class="wide">${title}</h2>
-      <ul class="goals">${g.goals.map(x => `<li>${star(x.ok)}<span>${esc(x.text)}${x.now != null ? `<em>${esc(typeof x.now === 'number' ? 'you got ' + x.now : x.now)}</em>` : ''}</span></li>`).join('')}</ul>
-      ${run.mixes.length ? `<div class="mixrow">${run.mixes.map((m, k) => `<button data-report="${k}" title="See the full report"><b>${m.grade}</b>${m.score}<span style="color:var(--dim)">into ${esc(m.to.slice(0, 22))}</span></button>`).join('')}</div>` : ''}
-      ${!g.pass || g.stars < 3 ? `<p style="margin-bottom:16px">${esc(worst ? worst.tip : failed ? 'Get the first song playing with its fader up, then keep something in the speakers the whole time.' : 'Run it again without skipping a step.')}</p>` : ''}
-      <div class="btns">${g.pass && nx ? `<button class="go" data-level="${i + 1}">Play level ${i + 2}</button>` : ''}<button class="${g.pass ? '' : 'go'}" data-level="${i}">${g.pass ? 'Play it again' : 'Go again'}</button>${this.take && run.mixes.length ? '<button data-listen>Listen back</button>' : ''}${res.tape ? '<button data-save>Save the set</button>' : ''}<button id="homer">Home</button></div></div>
-      ${opened ? `<aside><b>${esc(opened.name)} just opened</b><p style="margin-bottom:10px">${esc(opened.line)}</p></aside>` : '<aside></aside>'}`;
-    if (opened && this.stills) { const c = document.createElement('canvas'), s = this.stills[saved.newRoom]; c.width = s.width; c.height = s.height; c.getContext('2d').drawImage(s, 0, 0); $('aside', el).append(c); }
-    el.hidden = false; document.body.classList.add('done'); $('#report').classList.remove('on'); const b = $('.go', el); b && b.focus({ preventScroll: true });
-  },
 
   showDevice() {
     const m = this.midi; $$('.ctl').forEach(e => (e.textContent = m.device ? m.device.slice(0, 22) : 'Controller')); $$('#top .dot').forEach(d => d.classList.toggle('on', !!m.device));
