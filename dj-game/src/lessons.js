@@ -3,6 +3,8 @@
 //
 // step: { say, hint(app), done(app, dt) -> true | 0..1 progress, enter(app), on(event) }
 const near1 = b => wrap(b, PHRASE);
+// Beats between the song leaving the computer and reaching your ears. A wireless speaker can add a fifth of a second.
+const heardLate = (a, d) => Math.min(0.2, a.eng.ctx.outputLatency || 0) * d.bpm / 60;
 const hold = (cond, secs) => { let t = 0; return (app, dt) => { t = cond(app) ? t + dt : Math.max(0, t - dt * 2); return t >= secs ? true : t / secs; }; };
 const D = (app, i) => app.eng.decks[i];
 
@@ -17,7 +19,7 @@ const LESSONS = [
   { id: 'count', name: 'Find the 1', goal: 'Start a track on the first beat of a phrase, three times.', decks: ['desert-radio', 'night-swim'], x: -1, steps: () => [
     { say: 'Get deck 1 playing with its fader up. House music moves in blocks of 32 beats: watch the ring on the jog fill up.', done: hold(a => D(a, 0).playing && D(a, 0).k.vol > 0.6, 1) },
     ...[1, 2, 3].map(n => ({ say: n === 1 ? 'Count with it. When the ring empties and bar 1 starts, press play on deck 2. You will not hear deck 2 yet.' : n === 2 ? 'Good. Again: press cue on deck 2 to reset it, wait for bar 1, press play.' : 'One more. Try it without looking at the ring.', hint: a => (D(a, 1).playing && !a.les.hit ? 'Press cue on deck 2 to send it back to the start.' : countIn(D(a, 0))),
-      enter: a => (a.les.hit = false), done: a => a.les.hit, on: (e, a) => { if (e.type !== 'play' || e.deck !== 1) return; const off = near1(D(a, 0).beat()); const ms = Math.round(off * 60000 / D(a, 0).bpm); if (Math.abs(off) < 0.3) { a.les.hit = true; a.call(Math.abs(ms) < 35 ? 'Dead on the 1' : 'On the 1', `${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}`); } else a.call('Not the 1', `You pressed on beat ${Math.floor(mod(D(a, 0).beat() + 0.5, 32)) + 1} of 32`, true); } }))] },
+      enter: a => (a.les.hit = false), done: a => a.les.hit, on: (e, a) => { if (e.type !== 'play' || e.deck !== 1) return; const heard = D(a, 0).beat() - heardLate(a, D(a, 0)), off = near1(heard); const ms = Math.round(off * 60000 / D(a, 0).bpm); if (Math.abs(off) < 0.3) { a.les.hit = true; a.call(Math.abs(ms) < 35 ? 'Dead on the 1' : 'On the 1', `${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}`); } else a.call('Not the 1', `You pressed on beat ${Math.floor(mod(heard + 0.5, 32)) + 1} of 32`, true); } }))] },
 
   { id: 'tempo', name: 'Match the tempo', goal: 'Set deck 2 to deck 1\u2019s speed with the slider. No sync.', decks: ['night-swim', 'glass-hour'], x: -1, noSync: true, steps: () => [
     { say: 'Start deck 1 with its fader up.', done: hold(a => D(a, 0).playing && D(a, 0).k.vol > 0.6, 0.6) },
