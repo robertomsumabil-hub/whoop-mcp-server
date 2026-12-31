@@ -37,7 +37,7 @@ function numark(k, full) {
 }
 
 // What learn mode asks for, in order.
-const LEARN = [['x.fader', 'Crossfader', 'Slide it side to side'], ...[0, 1].flatMap(d => { const n = 'Deck ' + (d + 1); return [[d + '.vol', n + ' volume fader', 'Push it all the way up'], [d + '.play', n + ' play', 'Press it'], [d + '.cue', n + ' cue', 'Press it'], [d + '.tempo', n + ' tempo slider', 'Slide it toward +'], [d + '.turn', n + ' jog wheel', 'Spin it clockwise'], [d + '.high', n + ' high EQ', 'Turn it'], [d + '.mid', n + ' mid EQ', 'Turn it'], [d + '.low', n + ' low EQ', 'Turn it'], [d + '.filter', n + ' filter', 'Turn it'], [d + '.pfl', n + ' headphone cue', 'Press it'], [d + '.sync', n + ' sync', 'Press it']]; }), ['x.browse', 'Browse knob', 'Turn it clockwise'], ['0.load', 'Load to deck 1', 'Press it'], ['1.load', 'Load to deck 2', 'Press it']];
+const LEARN = [['x.fader', 'Crossfader', 'Slide it side to side'], ...[0, 1].flatMap(d => { const n = 'Deck ' + (d + 1); return [[d + '.vol', n + ' volume fader', 'Push it all the way up'], [d + '.play', n + ' play', 'Press it'], [d + '.cue', n + ' cue', 'Press it'], [d + '.tempo', n + ' tempo slider', 'Slide it toward +'], [d + '.turn', n + ' jog wheel', 'Spin it clockwise'], [d + '.high', n + ' high EQ', 'Turn it'], [d + '.mid', n + ' mid EQ', 'Turn it'], [d + '.low', n + ' low EQ', 'Turn it'], [d + '.filter', n + ' filter', 'Turn it'], [d + '.pfl', n + ' headphone cue', 'Press it'], [d + '.sync', n + ' sync', 'Press it']]; }), ['x.browse', 'Browse knob', 'Turn it clockwise'], ['0.load', 'Load to deck 1', 'Press it'], ['1.load', 'Load to deck 2', 'Press it'], ...[0, 1].flatMap(d => [[d + '.pad6', `Deck ${d + 1} loop 8`, 'Pick any spare pad or button'], [d + '.pad8', `Deck ${d + 1} echo`, 'Pick any spare pad or button']])];
 
 class Midi {
   constructor(onAction) { this.act = onAction; this.map = {}; this.msb = {}; this.fine = {}; this.at = {}; this.asked = -1e9; this.device = null; this.log = []; this.learning = null; this.onstate = () => {}; this.flip = store.get('flipTempo', false); this.preset = null; this.seen = new Set(); }
@@ -48,7 +48,7 @@ class Midi {
   }
   scan() {
     const ins = [...this.access.inputs.values()].filter(i => i.state !== 'disconnected' && !/through|IAC|loopback/i.test(i.name)); for (const i of ins) i.onmidimessage = e => this.receive(e.data, i.name);
-    const pick = ins.find(i => PRESETS.some(p => p.match.test(i.name))) || ins[0], was = this.device; this.device = pick ? pick.name : null; if (this.device !== was) this.use(this.device);
+    const pick = ins.find(i => PRESETS.some(p => p.match.test(i.name))) || ins[0], was = this.device; if (was && !pick) this.lost = was; this.device = pick ? pick.name : null; if (this.device !== was) this.use(this.device);
     this.out = pick ? [...this.access.outputs.values()].find(o => o.name === pick.name) || null : null; this.names = ins.map(i => i.name); if (this.out !== this.greeted) { this.greeted = this.out; this.lit = {}; clearInterval(this.beat); this.greet = HELLO.find(h => this.device && h.match.test(this.device)); this.hello(); if (this.out && this.greet && this.greet.every) this.beat = setInterval(() => this.hello(), this.greet.every); } this.onstate();
   }
   hello() { if (!this.out || !this.greet) return; this.mute = false; for (const m of this.greet.send) try { this.out.send(m); } catch { this.mute = true; /* no system-exclusive permission, or unplugged */ } }
@@ -72,7 +72,7 @@ class Midi {
   // Learn: watch one control until its behaviour is clear.
   startLearn(i = 0, single = false) { this.learning = { i, single, got: {}, mapped: {} }; this.onstate(); }
   learn(k, st, d1, d2) {
-    const L = this.learning, [a] = LEARN[L.i], btn = /play|cue|pfl|sync|load/.test(a), turn = /turn|browse/.test(a), now = performance.now(); if (L.wait && now < L.wait) return;
+    const L = this.learning, [a] = LEARN[L.i], btn = /play|cue|pfl|sync|load|pad/.test(a), turn = /turn|browse/.test(a), now = performance.now(); if (L.wait && now < L.wait) return;
     if (btn) { if (d2 > 0) this.assign(k, { a, ...((st & 0xf0) === 0xb0 ? { btn: true } : {}) }); return; }
     if ((st & 0xf0) !== 0xb0 || (turn && (this.msb[k] != null || (this.lsb && this.lsb[k])))) return; const g = (L.got[k] = L.got[k] || []); g.push(d2); if (g.length < (turn ? 10 : 8)) return;
     if (turn) { const near = g.filter(v => Math.abs(v - 64) < 24).length > g.length * 0.8, up = g.filter(v => (near ? v > 64 : v < 64)).length > g.length / 2; this.assign(k, { a, rel: near ? 'centre' : 'signed', tick: a.includes('turn') ? 1.8 / 600 : 1, ...(up ? {} : { inv: true }) }); }

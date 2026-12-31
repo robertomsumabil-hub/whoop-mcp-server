@@ -4,6 +4,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const COL = [['#ff6242', '#ffa48e', '#ffe6dc'], ['#7fcbff', '#b7e1ff', '#eef8ff']];
 const KNOBS = [['trim', 'Trim'], ['high', 'High'], ['mid', 'Mid'], ['low', 'Low'], ['filter', 'Filter']];
 
+const deckName = i => 'deck ' + (i + 1);
+const star = on => `<svg class="star${on ? ' on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3l-5.3-5 7.2-.9z"/></svg>`;
+const stars = n => `<span class="stars" role="img" aria-label="${n} of 3 stars">${[1, 2, 3].map(i => star(i <= n)).join('')}</span>`;
+
 function buildBooth(root) {
   const deck = d => `<section class="deck" data-d="${d}" aria-label="Deck ${d + 1}">
     <div class="info"><div class="name"><span class="ti">Deck ${d + 1}</span><span class="by">Empty</span></div><div class="kv"><small>Key</small><b class="ky">\u2013</b></div><div class="kv"><small>Left</small><b class="lf">0:00</b></div><div class="bpm wide">\u2013</div></div>
@@ -11,13 +15,15 @@ function buildBooth(root) {
     <div class="works"><canvas class="jog" aria-label="Deck ${d + 1} jog wheel. Drag the rim to nudge, the middle to scratch."></canvas>
       <div class="pads"><button class="main cue" data-act="cue">Cue</button><button class="main play" data-act="play">Play</button>
         ${[0, 1, 2, 3].map(i => `<button class="hot" data-act="pad${i + 1}" title="Hot cue ${i + 1}. Shift-click to clear.">${['Start', 'Drop', 'Break', 'Out'][i]}</button>`).join('')}
-        <button data-act="pad5" title="Loop 4 beats">Loop 4</button><button data-act="pad6" title="Loop 8 beats">Loop 8</button><button data-act="pad7" title="Back 16 beats">\u2212 16</button><button data-act="pad8" title="Forward 16 beats">+ 16</button>
-        <button class="main sync" data-act="sync">Sync</button><button data-act="echo" title="Echo the track out over one beat">Echo</button><button data-grid="${d}" title="Fix the beat grid">Grid</button></div>
-      <div class="tcol"><div class="f tempo" data-c="${d}.tempo"><div class="rail"></div><div class="cap"></div><span style="top:-3px">\u2212</span><span style="bottom:-3px">+</span></div><button data-act="range" title="Tempo slider range">8%</button></div></div></section>`;
-  const ks = d => `<div class="ks" data-d="${d}">${KNOBS.map(([k, n]) => `<div class="kn"><div class="k" data-c="${d}.${k}" style="--v:.5"></div><span>${n}</span></div>`).join('')}</div>`;
-  const vf = d => `<div class="vf" data-d="${d}"><button data-pfl="${d}" title="Send deck ${d + 1} to headphones">Phones</button><div class="f" data-c="${d}.vol"><div class="rail"></div><div class="vu"></div><div class="cap"></div></div></div>`;
-  root.innerHTML = deck(0) + `<section id="mixer" aria-label="Mixer"><div class="chs">${ks(0)}${vf(0)}${vf(1)}${ks(1)}</div><div class="f" id="x" data-c="x.fader"><div class="rail"></div><div class="cap"></div></div></section>` + deck(1);
+        <button data-act="pad5" title="Loop 4 beats">Loop 4</button><button data-act="pad6" title="Loop 8 beats">Loop 8</button><button data-act="pad7" title="Back 16 beats">\u2212 16</button><button data-act="pad8" title="Echo the track out over one beat">Echo</button>
+        <button class="main sync" data-act="sync">Sync</button><button data-act="fwd" title="Forward 16 beats">+ 16</button><button data-grid="${d}" title="Fix the beat grid">Grid</button></div>
+      <div class="tcol"><div class="f tempo" data-c="${d}.tempo"><div class="rail"></div><div class="cap"></div><i class="gh"></i><span style="top:-3px">\u2212</span><span style="bottom:-3px">+</span></div><button data-act="range" title="Tempo slider range">8%</button></div></div></section>`;
+  const ks = d => `<div class="ks" data-d="${d}">${KNOBS.map(([k, n]) => `<div class="kn"><div class="k" data-c="${d}.${k}" style="--v:.5"><i class="gh"></i></div><span>${n}</span></div>`).join('')}</div>`;
+  const vf = d => `<div class="vf" data-d="${d}"><button data-pfl="${d}" title="Send deck ${d + 1} to headphones">Phones</button><div class="f" data-c="${d}.vol"><div class="rail"></div><div class="vu"></div><div class="cap"></div><i class="gh"></i></div></div>`;
+  root.innerHTML = deck(0) + `<section id="mixer" aria-label="Mixer"><div class="chs">${ks(0)}${vf(0)}${vf(1)}${ks(1)}</div><div class="f" id="x" data-c="x.fader"><div class="rail"></div><div class="cap"></div><i class="gh"></i></div></section>` + deck(1);
 }
+
+const place = (c, v, vertical) => (c.style[vertical ? 'top' : 'left'] = `calc(${vertical ? 12 : 14}px + (100% - ${vertical ? 24 : 28}px) * ${vertical ? 1 - v : v})`);
 
 // Knobs and faders: drag, wheel, arrow keys, double-click to reset.
 function bindControl(el, { get, set, reset, vertical = true, name }) {
@@ -29,7 +35,7 @@ function bindControl(el, { get, set, reset, vertical = true, name }) {
   el.onpointerup = el.onpointercancel = () => (last = null); el.ondblclick = () => set(reset);
   el.addEventListener('wheel', e => { e.preventDefault(); set(get() - Math.sign(e.deltaY) * (e.shiftKey ? 0.002 : 0.02)); }, { passive: false });
   el.onkeydown = e => { const s = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (s) { e.preventDefault(); e.stopPropagation(); set(get() + s * (e.shiftKey ? 0.002 : 0.02)); } };
-  return () => { const v = get(); if (el._v === v) return; el._v = v; el.setAttribute('aria-valuenow', Math.round(v * 100)); if (knob) el.style.setProperty('--v', v); else { const c = $('.cap', el), pc = vertical ? 1 - v : v; c.style[vertical ? 'top' : 'left'] = `calc(${vertical ? 12 : 14}px + (100% - ${vertical ? 24 : 28}px) * ${pc})`; } };
+  return () => { const v = get(); if (el._v === v) return; el._v = v; el.setAttribute('aria-valuenow', Math.round(v * 100)); if (knob) el.style.setProperty('--v', v); else { place($('.cap', el), v, vertical); } };
 }
 
 const sized = c => { const r = Math.min(devicePixelRatio || 1, 2), w = Math.round(c.clientWidth * r), h = Math.round(c.clientHeight * r); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); return [g, c.clientWidth, c.clientHeight]; };
@@ -78,4 +84,36 @@ function drawTrace(canvas, r) {
   area(2, c[0], true); area(3, c[1], false);
   for (let i = 1; i < T.length; i++) if (Math.min(T[i][4], T[i][5]) > 0.38) { g.fillStyle = '#ff4d6d'; g.fillRect(X(T[i - 1][0]), h1 + 2, X(T[i][0]) - X(T[i - 1][0]) + 0.6, 4); }
   const cy = y0 + h2 / 2, Y = ms => cy + clamp(ms / 60, -1, 1) * h2 / 2; g.fillStyle = '#4b4a1d'; g.fillRect(0, Y(-16), W, Y(16) - Y(-16)); g.fillStyle = '#bfa49b55'; g.fillRect(0, cy, W, 1); g.strokeStyle = '#f6ece1'; g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath(); T.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](X(p[0]), Y(p[1]))); g.stroke();
+}
+
+// The guide's score: moves slide toward the playhead, lined up with the
+// waveforms below. During setup it shows the whole plan at once.
+const VCOL = { perfect: '#dcf763', good: '#f6ece1', ok: '#bfa49b', miss: '#ff4d6d' };
+function drawLane(canvas, g2, from, bpm, lag, pops, now) {
+  const [g, W, H] = sized(canvas), rh = H / 2, cx = Math.round(W / 2), live = g2.phase === 'run' || g2.phase === 'count', px = live ? clamp(W / 9, 70, 150) * 60 / bpm : (W - 60) / (g2.len + 4), T = live ? g2.t - lag * bpm / 60 : 0, X = b => (live ? cx + (b - T) * px : 30 + b * px); g.clearRect(0, 0, W, H);
+  g.fillStyle = '#0003'; g.fillRect(0, rh - 0.5, W, 1); g.textBaseline = 'middle'; g.globalAlpha = live ? 1 : 0.75; const rowOf = m => (m.who === 'A' ? from : 1 - from);
+  if (live) for (let b = Math.ceil(T - cx / px); b < T + cx / px; b++) { g.fillStyle = mod(b, 32) === 0 ? '#dcf76388' : mod(b, 4) === 0 ? '#f6ece130' : '#f6ece114'; g.fillRect(X(b) - 0.5, 0, 1, H); }
+  for (const m of g2.moves) {
+    const d = rowOf(m), y0 = d * rh, x0 = X(m.at), x1 = X(m.at + m.len), C = COL[d][0]; if (x1 < -160 || x0 > W + 40) continue; const Y = f => y0 + rh - 5 - f * (rh - 10);
+    if (m.kind === 'ride' || m.kind === 'lock') {
+      const up = m.kind === 'lock' ? null : m.to > m.from, a = up === null ? 0.5 : up ? 0 : 1, b = up === null ? 0.5 : up ? 1 : 0, nrm = v => (m.kind === 'lock' ? 0.5 : (v - Math.min(m.from, m.to)) / Math.abs(m.to - m.from)); g.fillStyle = C; g.globalAlpha *= 0.28; g.beginPath(); if (up === null) g.rect(x0, y0 + rh * 0.3, x1 - x0, rh * 0.4); else { g.moveTo(x0, y0 + rh - 3); g.lineTo(x0, Y(a)); g.lineTo(x1, Y(b)); g.lineTo(x1, y0 + rh - 3); } g.fill(); g.globalAlpha = live ? 1 : 0.75;
+      if (up !== null) { g.strokeStyle = C; g.lineWidth = 3; g.beginPath(); g.moveTo(x0, Y(a)); g.lineTo(x1, Y(b)); g.stroke(); }
+      if (m.trail.length > 1) { g.strokeStyle = '#f6ece1'; g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath(); m.trail.forEach(([e, v], i) => g[i ? 'lineTo' : 'moveTo'](X(m.at + e), Y(clamp(nrm(v))))); g.stroke(); }
+      if (live && m.kind === 'ride' && T >= m.at && T <= m.at + m.len) { g.fillStyle = '#dcf763'; g.beginPath(); g.arc(cx, Y(clamp(nrm(g2.ideal(m, T)))), 6, 0, TAU); g.fill(); }
+      const mate = g2.moves.find(q => q !== m && q.who === m.who && q.at === m.at && q.kind !== 'ride'); g.font = '700 14px Archivo, sans-serif'; const lx = clamp(x0 + 10 + (mate ? g.measureText(mate.label).width + 20 : 0), 10, Math.max(10, x1 - 90)); g.textAlign = 'left'; g.fillStyle = m.verdict ? VCOL[m.verdict] : '#f6ece1'; if ((!live || Math.abs(lx - cx) > 4) && (!mate || x1 - x0 > g.measureText(mate.label).width + g.measureText(m.label).width + 34)) g.fillText(m.label, lx, y0 + rh * (up === null ? 0.5 : mate ? 0.5 : up ? 0.3 : 0.74));
+    } else {
+      g.font = '700 14px Archivo, sans-serif'; const w = g.measureText(m.label).width + 18, done = m.verdict, col = done ? VCOL[done] : '#dcf763', bh = 24, by = y0 + (rh - bh) / 2; g.fillStyle = col; g.fillRect(x0 - 1.5, y0 + 2, 3, rh - 4); g.beginPath(); g.roundRect(x0 + 5, by, w, bh, 5); g.fill(); g.fillStyle = '#1d1011'; g.textAlign = 'left'; g.fillText(m.label, x0 + 14, by + bh / 2 + 1);
+    }
+  }
+  g.globalAlpha = 1; if (live) { g.fillStyle = '#f6ece1'; g.fillRect(cx - 1, 0, 2, H); }
+  for (const p of pops) { const age = (now - p.at) / 1000; if (age > 1.5) continue; const y = p.row * rh + rh / 2 - age * 10; g.globalAlpha = clamp(3 - age * 2); g.font = '800 17px Archivo, sans-serif'; g.textAlign = 'right'; g.lineWidth = 5; g.strokeStyle = '#120406'; g.strokeText(p.text, cx - 14, y); g.fillStyle = VCOL[p.verdict]; g.fillText(p.text, cx - 14, y); } g.globalAlpha = 1;
+}
+
+// A drawing of a two-deck controller. Every part lights up once it has been
+// heard, and moves with the real one.
+function controllerMap(has) {
+  const el = (id, cls, x, y, w, h, label = '') => `<button class="cc ${cls}${has(id) ? '' : ' none'}" data-chk="${id}" style="left:${x}%;top:${y}%;width:${w}%;${h ? `height:${h}%` : ''}" title="${esc((LEARN.find(l => l[0] === id) || [0, 'Pad'])[1])}. Click to teach it again.">${label ? `<span>${label}</span>` : ''}<i></i></button>`;
+  const deck = d => { const o = d ? 63 : 0; return el(d + '.turn', 'jogc', o + 9, 8, 20, 0) + el(d + '.tempo', 'fad', o + 31, 10, 4, 42) + el(d + '.sync', 'btn', o + 1.5, 12, 6, 9, 'Sync') + el(d + '.cue', 'btn', o + 1.5, 66, 6, 12, 'Cue') + el(d + '.play', 'btn', o + 1.5, 81, 6, 12, 'Play') + `<div class="cpads" style="left:${o + 9.5}%;top:64%;width:25%;height:30%">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<span class="${has(`${d}.pad${i}`) ? '' : 'none'}" data-pad="${d}.pad${i}">${['Start', 'Drop', 'Break', 'Out', 'Loop 4', 'Loop 8', '\u221216', 'Echo'][i - 1]}</span>`).join('')}</div>`; };
+  const ch = d => { const x = d ? 53 : 41.5; return ['high', 'mid', 'low', 'filter'].map((k, i) => el(`${d}.${k}`, `kno s${d}`, x, 13 + i * 11.7, 4.6, 0, k[0].toUpperCase() + k.slice(1))).join('') + el(d + '.pfl', 'btn', x - 0.4, 60, 5.4, 6, 'Phones') + el(d + '.vol', 'fad', x + 0.6, 68, 3.4, 18); };
+  return `<div class="ctlmap">${deck(0)}${ch(0)}${el('0.load', 'btn', 37.2, 2.5, 5.6, 7, 'Load')}${el('x.browse', 'kno', 47.6, 1.5, 4.6, 0)}${el('1.load', 'btn', 57, 2.5, 5.6, 7, 'Load')}${ch(1)}${el('x.fader', 'fad hz', 41, 89, 18, 7)}${deck(1)}</div>`;
 }

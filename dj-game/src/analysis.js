@@ -147,16 +147,27 @@ function keyFromChroma(c) {
   return { pc: best.pc, minor: best.minor, confidence: clamp((best.r - second) * 8) };
 }
 
-// `known` carries { bpm, first, key } for tracks whose grid is already exact.
+// `known` carries { bpm, first, key } for tracks whose grid is already exact, or
+// { grid, marks, key } from a DJ library: beats and bars are right, the phrase is
+// not stored, and the times may be off by the decoder's start-up delay.
 function analyseTrack(L, R, sr, known = {}) {
   const hop = Math.round(sr / 344.5), fps = sr / hop, dur = L.length / sr;
   const e = bandEnergies(L, R, sr, hop), F = e.F;
   const oL = onsetEnvelope(e.low, 4), oM = onsetEnvelope(e.mid, 3), oH = onsetEnvelope(e.high, 3);
   const on = new Float32Array(F); for (let i = 0; i < F; i++) on[i] = 1.4 * oL[i] + 0.8 * oM[i] + 0.7 * oH[i];
 
+  if (known.grid) known = { ...known, bpm: known.grid.bpm };
   let { bpm, strength } = known.bpm ? { bpm: known.bpm, strength: 1 } : estimateTempo(on, fps, known.tap);
   let period = fps * 60 / bpm, anchors = null, base, focus = 1;
   if (known.first != null) base = known.first * fps;
+  else if (known.grid) {
+    anchors = known.grid.anchors ? known.grid.anchors.map(a => [...a]) : null; base = known.grid.first * fps;
+    const g = new Grid(known.grid), sharp = new Float32Array(F), h = new Float32Array(41); for (let i = 0; i < F; i++) sharp[i] = oL[i] + 0.6 * oM[i] + 0.3 * oH[i];
+    // Average attack around every beat, 58 ms either side. The peak is the true beat.
+    for (let b = Math.ceil(g.beatAt(1)), n = g.beatAt(dur - 1); b < n; b++) { const c = Math.round(g.timeOf(b) * fps); for (let j = -20; j <= 20; j++) h[j + 20] += sharp[c + j] || 0; }
+    let k = 0, tot = 1e-9; for (let j = 0; j < 41; j++) { tot += h[j]; if (h[j] > h[k]) k = j; } let w = 0, sum = 1e-9; for (let j = Math.max(0, k - 2); j <= Math.min(40, k + 2); j++) { w += h[j] * j; sum += h[j]; }
+    const d = w / sum - 20 - 1.6; if (h[k] / tot > 0.06 && Math.abs(d / fps) < 0.05) { base += d; if (anchors) anchors.forEach(a => (a[0] += d / fps)); }
+  }
   else {
     // Kick and hat attacks agree on the beat; the high band is the sharpest clock.
     const sharp = new Float32Array(F); for (let i = 0; i < F; i++) sharp[i] = oL[i] + 0.6 * oM[i] + 0.3 * oH[i];
@@ -204,9 +215,11 @@ function analyseTrack(L, R, sr, known = {}) {
     for (let i = 8; i < nb - 8; i++) bar[i % 4] += 1.5 * dist(vec(i - 8, 8), vec(i, 8)) ** 1.5;
     const tb = back.reduce((a, v) => a + v, 1e-9), ta = bar.reduce((a, v) => a + v, 1e-9);
     const s = bar.map((v, k) => 4 * v / ta + 0.8 * (back[(k + 1) % 4] + back[(k + 3) % 4] - back[k] - back[(k + 2) % 4]) / tb);
-    const ord = [0, 1, 2, 3].sort((x, y) => s[y] - s[x]), d = ord[0]; downConf = clamp((s[d] - s[ord[1]]) * 8);
+    const ord = [0, 1, 2, 3].sort((x, y) => s[y] - s[x]), d = known.grid ? mod(-b0, 4) : ord[0]; downConf = known.grid ? 1 : clamp((s[d] - s[ord[1]]) * 8);
     const ph = new Array(8).fill(0), nbar = Math.floor((nb - d) / 4);
     for (let q = 2; q < nbar - 2; q++) ph[q % 8] += dist(vec(d + q * 4 - 8, 8), vec(d + q * 4, 8)) ** 2;
+    // Cue points set by a DJ nearly always sit on the 1 of a phrase.
+    if (known.marks) { const top = Math.max(...ph, 1e-6); for (const t of known.marks) { const q = (grid.beatAt(t) - b0 - d) / 4; if (Math.abs(q - Math.round(q)) < 0.06) ph[mod(Math.round(q), 8)] += top * 0.45; } }
     const p = ph.indexOf(Math.max(...ph));
     moved = b0 + d + p * 4; grid.renumber(moved);
     while (grid.timeOf(-32) > -0.05) { grid.renumber(-32); moved -= 32; }

@@ -19,6 +19,7 @@ function parseKey(s) {
 function readTags(ab) {
   const u = new Uint8Array(ab), v = new DataView(ab), out = {}, str = (a, b) => String.fromCharCode(...u.subarray(a, b));
   const put = (k, t) => { t = (t || '').replace(/\0/g, '').trim(); if (t && !out[k]) out[k] = t.slice(0, 140); };
+  if (u.length > 12 && /^(FORM|RIFF)$/.test(str(0, 4))) { const le = u[0] === 82; for (let p = 12; p + 8 < u.length;) { const n = v.getUint32(p + 4, le); if (str(p, p + 4).toUpperCase() === 'ID3 ') return readTags(ab.slice(p + 8, p + 8 + n)); p += 8 + n + (n & 1); } return out; }
   try {
     if (str(0, 3) === 'ID3') {
       const ver = u[3], sync = p => (u[p] << 21) | (u[p + 1] << 14) | (u[p + 2] << 7) | u[p + 3], end = Math.min(u.length, 10 + sync(6)); let p = 10; if (u[5] & 64) p += ver === 4 ? sync(p) : v.getUint32(p) + 4;
@@ -36,27 +37,90 @@ function readTags(ab) {
 // Rough 0-1 guess at how hard a song goes. The user can correct it.
 function guessEnergy(info) { const e = info.curve.energy, avg = e.reduce((a, b) => a + b, 0) / Math.max(1, e.length), l = info.curve.low, la = l.reduce((a, b) => a + b, 0) / Math.max(1, l.length); return +clamp(0.1 + 0.42 * smooth(108, 132, info.grid.bpm) + 0.32 * avg + 0.2 * la, 0.1, 1).toFixed(2); }
 
+// First guess at energy from tempo and genre, until the song has been heard.
+const roughEnergy = t => +clamp(0.3 + 0.42 * smooth(108, 132, t.bpm) + (/techno|trance|hard|peak|tech house/i.test(t.genre) ? 0.12 : /deep|organic|chill|ambient|down/i.test(t.genre) ? -0.12 : 0), 0.15, 0.95).toFixed(2);
+
+// The crate. Four kinds of track live here:
+//  starter   rendered in the browser
+//  file      dropped in, kept in this browser's own storage
+//  rekordbox listed from an exported library, read from your music folder when needed
+// Browsers do not read AIFF, and plenty of bought music is AIFF. Rewrap the samples as WAV, which they do read.
+function aiffToWav(ab) {
+  const v = new DataView(ab), n = ab.byteLength, id = p => String.fromCharCode(v.getUint8(p), v.getUint8(p + 1), v.getUint8(p + 2), v.getUint8(p + 3)); if (n < 54 || id(0) !== 'FORM' || !/^AIF[FC]$/.test(id(8))) return null;
+  let ch = 0, bits = 0, sr = 0, kind = 'NONE', at = 0, size = 0; for (let p = 12; p + 8 <= n;) { const t = id(p), len = v.getUint32(p + 4); if (t === 'COMM') { ch = v.getUint16(p + 8); bits = v.getUint16(p + 14); sr = v.getUint32(p + 18) * 2 ** ((v.getUint16(p + 16) & 0x7fff) - 16414); if (id(8) === 'AIFC') kind = id(p + 26); } else if (t === 'SSND') { at = p + 16 + v.getUint32(p + 8); size = Math.min(len - 8, n - at); } p += 8 + len + (len & 1); }
+  const float = /^fl32$/i.test(kind), le = kind === 'sowt'; if (!ch || !at || !(sr >= 8000 && sr <= 192000) || !(float || le || /^(NONE|twos|in24|in32)$/.test(kind)) || ![8, 16, 24, 32].includes(bits)) throw new Error('unreadable');
+  const by = bits / 8, step = by * ch, len = Math.floor(size / step) * step, src = new Uint8Array(ab, at, len), out = new Uint8Array(44 + len), w = new DataView(out.buffer), txt = (p, t) => { for (let i = 0; i < 4; i++) out[p + i] = t.charCodeAt(i); };
+  txt(0, 'RIFF'); w.setUint32(4, 36 + len, true); txt(8, 'WAVE'); txt(12, 'fmt '); w.setUint32(16, 16, true); w.setUint16(20, float ? 3 : 1, true); w.setUint16(22, ch, true); w.setUint32(24, sr, true); w.setUint32(28, sr * step, true); w.setUint16(32, step, true); w.setUint16(34, bits, true); txt(36, 'data'); w.setUint32(40, len, true);
+  if (by === 1) for (let i = 0; i < len; i++) out[44 + i] = src[i] ^ 128; else if (le) out.set(src, 44); else for (let i = 0; i + by <= len; i += by) for (let k = 0; k < by; k++) out[44 + i + k] = src[i + by - 1 - k];
+  return out.buffer;
+}
 class Library {
-  constructor(jobs) { this.jobs = jobs; this.items = STARTERS.map(s => ({ id: s.id, starter: true, title: s.title, artist: s.artist, genre: s.genre, bpm: s.bpm, key: { pc: s.pc, minor: s.minor }, energy: s.energy, duration: s.duration })); this.memory = new Map(); this.onchange = () => {}; }
-  open() { return this.db ||= new Promise(ok => { try { const r = indexedDB.open('hold-the-floor', 1); r.onupgradeneeded = () => { r.result.createObjectStore('files'); r.result.createObjectStore('tracks', { keyPath: 'id' }); }; r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch { ok(null); } }); }
-  async tx(name, mode, fn) { const db = await this.open(); if (!db) return null; return new Promise((ok, no) => { const t = db.transaction(name, mode), r = fn(t.objectStore(name)); t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error); }); }
-  async restore() { try { const rows = (await this.tx('tracks', 'readonly', s => s.getAll())) || []; this.items.push(...rows.sort((a, b) => a.added - b.added)); this.onchange(); } catch { /* start fresh */ } }
+  constructor(jobs) { this.jobs = jobs; this.items = STARTERS.map(s => ({ id: s.id, starter: true, title: s.title, artist: s.artist, genre: s.genre, bpm: s.bpm, key: { pc: s.pc, minor: s.minor }, energy: s.energy, duration: s.duration })); this.memory = new Map(); this.dirs = []; this.lists = []; this.rb = null; this.onchange = () => {}; }
+  open() { return this.db ||= new Promise(ok => { try { const r = indexedDB.open('hold-the-floor', 2); r.onupgradeneeded = () => { const d = r.result, has = n => d.objectStoreNames.contains(n); if (!has('files')) d.createObjectStore('files'); if (!has('tracks')) d.createObjectStore('tracks', { keyPath: 'id' }); if (!has('rb')) d.createObjectStore('rb'); }; r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => ok(null); } catch { ok(null); } }); }
+  async tx(name, mode, fn) { const db = await this.open(); if (!db) return null; return new Promise((ok, no) => { const t = db.transaction(name, mode), r = fn(t.objectStore(name)); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error); }); }
+  async restore() {
+    try {
+      const rows = (await this.tx('tracks', 'readonly', s => s.getAll())) || [], [rb, dirs] = await Promise.all([this.tx('rb', 'readonly', s => s.get('lib')), this.tx('rb', 'readonly', s => s.get('dirs'))]);
+      this.saved = new Map(rows.map(r => [r.id, r])); this.items.push(...rows.filter(r => !r.rb).sort((a, b) => a.added - b.added)); this.dirs = dirs || []; if (rb) this.useRekordbox(rb); this.onchange();
+    } catch (e) { console.warn('Library could not be restored', e); }
+  }
   async add(file, ctx) {
     const ab = await file.arrayBuffer(), tags = readTags(ab), base = file.name.replace(/\.[^.]+$/, '').replace(/^\d+[\s.\-_]+/, ''), cut = base.split(/\s+-\s+/), id = 'f' + file.size + '-' + base.slice(0, 40);
-    if (this.items.some(i => i.id === id)) return null;
-    let audio; try { audio = await ctx.decodeAudioData(ab.slice(0)); } catch { throw new Error('unreadable'); }
-    const L = audio.getChannelData(0).slice(), R = (audio.numberOfChannels > 1 ? audio.getChannelData(1) : audio.getChannelData(0)).slice(), known = {}, tk = parseKey(tags.key), tb = parseFloat(tags.bpm); if (tk) known.key = tk; if (tb > 70 && tb < 190) known.tap = tb;
-    const { info } = await this.jobs.run({ cmd: 'analyse', L, R, sr: ctx.sampleRate, known }, [L.buffer, R.buffer]);
+    if (this.items.some(i => i.id === id)) return null; const known = {}, tk = parseKey(tags.key), tb = parseFloat(tags.bpm); if (tk) known.key = tk; if (tb > 70 && tb < 190) known.tap = tb;
+    const { L, R } = await this.decode(ab, ctx), { info } = await this.jobs.run({ cmd: 'analyse', L, R, sr: ctx.sampleRate, known }, [L.buffer, R.buffer]);
     const item = { id, title: tags.title || cut[1] || base, artist: tags.artist || (cut[1] ? cut[0] : 'Unknown artist'), genre: tags.genre || '', bpm: info.grid.bpm, key: info.key, energy: guessEnergy(info), duration: info.duration, info, added: Date.now() };
     this.items.push(item); this.memory.set(id, file); try { await this.tx('files', 'readwrite', s => s.put(file, id)); await this.save(item); } catch { item.unsaved = true; }
     this.onchange(); return item;
   }
-  save(item) { if (item.starter) return; const { unsaved, ...row } = item; return this.tx('tracks', 'readwrite', s => s.put(row)); }
+  async decode(ab, ctx) { let a; const wav = aiffToWav(ab); try { a = await ctx.decodeAudioData(wav || ab.slice(0)); } catch { throw new Error('unreadable'); } const L = a.getChannelData(0).slice(), R = (a.numberOfChannels > 1 ? a.getChannelData(1) : a.getChannelData(0)).slice(); return { L, R }; }
+  save(item) { if (item.starter) return; const { unsaved, grid, marks, hots, ok, ...row } = item; if (this.saved) this.saved.set(row.id, row); return this.tx('tracks', 'readwrite', s => s.put(row)); }
   async remove(item) { this.items = this.items.filter(i => i !== item); this.memory.delete(item.id); this.onchange(); await this.tx('files', 'readwrite', s => s.delete(item.id)); await this.tx('tracks', 'readwrite', s => s.delete(item.id)); }
+
+  // ---- rekordbox
+  async readRekordbox(file) { const { lib } = await this.jobs.run({ cmd: 'rekordbox', xml: await file.text() }); lib.name = file.name; lib.at = Date.now(); if (this.rb) for (const t of lib.tracks) { const o = this.rb.where && this.rb.where[t.path]; if (o) (lib.where ||= {})[t.path] = o; } this.useRekordbox(lib); await this.keepRekordbox(); this.onchange(); return lib; }
+  keepRekordbox() { return this.tx('rb', 'readwrite', s => s.put(this.rb, 'lib')).catch(e => console.warn('Could not save the rekordbox list', e)); }
+  useRekordbox(lib) {
+    this.rb = lib; lib.where ||= {}; this.items = this.items.filter(i => !i.rb); const ids = new Map();
+    for (const t of lib.tracks) { const id = 'rb:' + t.path, was = this.saved && this.saved.get(id); ids.set(t.rid, id); this.items.push({ id, rb: true, path: t.path, title: t.title, artist: t.artist, genre: t.genre, bpm: t.bpm || 0, key: parseKey(t.tonality), energy: t.energy ?? roughEnergy(t), given: t.energy != null, duration: t.duration, stars: t.stars, grid: t.grid, marks: t.cues.map(c => c.sec), hots: t.cues.filter(c => c.num >= 0 && c.num < 4), ...(was ? { info: was.info, bpm: was.bpm, key: was.key, energy: was.energy } : {}), ok: !!lib.where[t.path] }); }
+    this.lists = lib.playlists.map(l => ({ id: l.id, name: l.name, path: l.path, ids: l.keys.map(k => ids.get(k)).filter(Boolean) }));
+  }
+  async forgetRekordbox() { this.items = this.items.filter(i => !i.rb); this.lists = []; this.rb = null; this.dirs = []; this.onchange(); await this.tx('rb', 'readwrite', s => s.clear()); }
+  // Reads every folder below `dir` and remembers where each song sits in it.
+  async openFolder(dir, tell = () => {}) {
+    let n = this.dirs.findIndex(d => d.name === dir.name); for (const [i, d] of this.dirs.entries()) if (d.isSameEntry && (await d.isSameEntry(dir).catch(() => false))) n = i; if (n < 0) n = this.dirs.length; this.dirs[n] = dir; const files = [];
+    const walk = async (h, rel) => { for await (const e of h.values()) { if (e.name.startsWith('.')) continue; const p = rel + e.name; if (e.kind === 'directory') await walk(e, p + '/').catch(() => {}); else if (AUDIO_FILE.test(e.name)) { files.push({ rel: p, dir: n }); if (files.length % 200 === 0) tell(files.length); } } };
+    await walk(dir, ''); await this.tx('rb', 'readwrite', s => s.put(this.dirs, 'dirs')).catch(e => console.warn('Folder access will not be remembered', e)); return this.place(files);
+  }
+  // The same from a plain folder picker. Works everywhere, but only until the page closes.
+  openFiles(list) { return this.place([...list].filter(f => AUDIO_FILE.test(f.name)).map(f => ({ rel: (f.webkitRelativePath || f.name).replace(/^[^/]*\//, ''), size: f.size, file: f }))); }
+  async place(files) {
+    if (!this.rb) return { found: 0, total: 0, files }; const m = rbMatch(this.rb.tracks, files), by = new Map(this.items.filter(i => i.rb).map(i => [i.path, i])); let found = 0;
+    for (const t of this.rb.tracks) { const f = m.get(t.rid), it = by.get(t.path); if (f && it) { if (f.file) this.memory.set(it.id, f.file); else this.rb.where[t.path] = { d: f.dir, rel: f.rel }; it.ok = true; } if (it && it.ok) found++; }
+    await this.keepRekordbox(); this.onchange(); return { found, total: this.rb.tracks.length, files };
+  }
+  // Browsers ask again after a restart before a page may read a saved folder.
+  async locked() { for (const d of this.dirs) if (d && d.queryPermission && (await d.queryPermission({ mode: 'read' })) !== 'granted') return true; return false; }
+  async unlock() { let ok = true; for (const d of this.dirs) if (d && d.requestPermission && (await d.queryPermission({ mode: 'read' })) !== 'granted') ok = (await d.requestPermission({ mode: 'read' })) === 'granted' && ok; return ok; }
+  async file(item) {
+    if (this.memory.has(item.id)) return this.memory.get(item.id); const w = this.rb && this.rb.where[item.path];
+    if (w && this.dirs[w.d]) { try { let h = this.dirs[w.d]; if (h.queryPermission && (await h.queryPermission({ mode: 'read' })) !== 'granted') throw new Error('locked'); const seg = w.rel.split('/'); for (const s of seg.slice(0, -1)) h = await h.getDirectoryHandle(s); return await (await h.getFileHandle(seg.at(-1))).getFile(); } catch (e) { if (e.message === 'locked') throw e; } }
+    return this.tx('files', 'readonly', s => s.get(item.id));
+  }
+
+  // Which tracks a level may draw from: 'starter', 'mine', or one playlist.
+  pool(source) { const own = i => !i.starter && (!i.rb || i.ok) && i.bpm > 0; if (source === 'mine') return this.items.filter(own); const l = this.lists.find(l => l.id === source); if (l) { const s = new Set(l.ids); return this.items.filter(i => s.has(i.id) && own(i)); } return this.items.filter(i => i.starter); }
+  sourceName(source) { const l = this.lists.find(l => l.id === source); return l ? l.name : source === 'mine' ? 'All your music' : 'Starter tracks'; }
+
   // Audio plus analysis, ready for a deck.
   async audio(item, ctx) {
     if (item.starter) { const r = await this.jobs.run({ cmd: 'starter', id: item.id, sr: ctx.sampleRate }); return { L: r.L, R: r.R, info: r.info }; }
-    const file = this.memory.get(item.id) || (await this.tx('files', 'readonly', s => s.get(item.id))); if (!file) throw new Error('missing');
-    const a = await ctx.decodeAudioData(await file.arrayBuffer()); return { L: a.getChannelData(0).slice(), R: (a.numberOfChannels > 1 ? a.getChannelData(1) : a.getChannelData(0)).slice(), info: item.info };
+    const file = await this.file(item); if (!file) throw new Error('missing'); const { L, R } = await this.decode(await file.arrayBuffer(), ctx);
+    if (!item.info) { // first time on a deck: listen to it once, starting from what rekordbox knows
+      const l2 = L.slice(), r2 = R.slice(), known = { ...(item.grid ? { grid: item.grid, marks: item.marks } : item.bpm > 60 ? { tap: item.bpm } : {}), ...(item.key ? { key: item.key } : {}) }, { info } = await this.jobs.run({ cmd: 'analyse', L: l2, R: r2, sr: ctx.sampleRate, known }, [l2.buffer, r2.buffer]);
+      info.drop = info.cues[1] ? info.cues[1].beat : null; for (const h of item.hots || []) info.cues[h.num] = { sec: h.sec, beat: Math.round(new Grid(info.grid).beatAt(h.sec)), name: h.name || 'ABCD'[h.num] };
+      item.info = info; item.bpm = info.grid.bpm; item.key ||= info.key; if (!item.given) item.energy = guessEnergy(info); item.duration = info.duration; try { await this.save(item); } catch { /* no room to save, analyse again next time */ }
+      if (this.memory.has(item.id) && item.rb) this.tx('files', 'readwrite', s => s.put(file, item.id)).catch(() => {});
+    }
+    return { L, R, info: item.info };
   }
 }

@@ -3,7 +3,7 @@
 //
 // Each tick receives two deck snapshots:
 //  { id, playing, beat, bpm, rate, gain, low, mid, high, lowNow, energyNow,
-//    key, shift, title, sync, echo, gridConf }
+//    key, shift, title, sync, echo, loop, filter, gridConf }
 // beat     position in beats, 0 = the 1 of a phrase
 // gain     fader x crossfader x trim, 0-1ish
 // low/mid/high  EQ+filter gain of each band
@@ -21,8 +21,9 @@ function beatError(A, B) {
   const d = r === 1 ? wrap(A.beat - B.beat) : r === 2 ? wrap(2 * A.beat - B.beat) : wrap(A.beat - 2 * B.beat);
   return d * 60000 / Math.max(A.bpm, B.bpm);
 }
-// Distance between the phrase counters, in beats, -16..16.
-const phraseOffset = (A, B) => wrap(Math.round(A.beat - B.beat), PHRASE);
+// Distance between the phrase counters, in beats, -16..16. A looping deck has no
+// phrase of its own, so it only has to agree within the length of its loop.
+const phraseOffset = (A, B) => wrap(Math.round(A.beat - B.beat), Math.min(PHRASE, A.loop || PHRASE, B.loop || PHRASE));
 
 const beatPoints = ms => { ms = Math.abs(ms); return ms <= 9 ? 100 : ms <= 18 ? lerp(100, 88, (ms - 9) / 9) : ms <= 30 ? lerp(88, 62, (ms - 18) / 12) : ms <= 60 ? lerp(62, 12, (ms - 30) / 30) : 0; };
 function phrasePoints(off) {
@@ -66,7 +67,7 @@ class Judge {
       return ev;
     }
     const now = a[0] ? 0 : a[1] ? 1 : -1;
-    if (now >= 0 && this.solo >= 0 && now !== this.solo && this.out) ev.push({ type: 'mix', result: this.gradeCut(this.out, decks[now], this.outGap || 0) });
+    if (now >= 0 && this.solo >= 0 && now !== this.solo && this.out) ev.push({ type: 'mix', result: this.gradeCut({ ...this.out, beat: this.out.beat + dt * this.out.bpm / 60 }, decks[now], this.outGap || 0) }); // the last look at the old deck is one frame old
     if (now >= 0) { this.solo = now; this.out = { ...decks[now] }; this.outGap = 0; this.soloLevel = lerp(this.soloLevel, decks[now].gain, 0.02); }
     else { this.outGap = (this.outGap || 0) + dt; if (this.out && this.outGap > 4) this.out = null; }
     return ev;
@@ -74,13 +75,13 @@ class Judge {
 
   start(from, decks) {
     const A = decks[from], B = decks[1 - from];
-    return { from, A: { ...A }, B: { ...B }, at: A.beat, beats: 0, secs: 0, w: 0, beatSum: 0, late: 0, phr: new Map(), clash: 0, hollow: 0, dip: 0, bump: 0, ref: Math.max(0.3, A.gain), trace: [], next: 0, lead: 0, swap: null, sync: false, key: 0, keyW: 0, keyInfo: null, echo: false, gridConf: Math.min(A.gridConf ?? 1, B.gridConf ?? 1) };
+    return { from, A: { ...A }, B: { ...B }, at: A.beat, beats: 0, secs: 0, w: 0, beatSum: 0, late: 0, phr: new Map(), clash: 0, hollow: 0, dip: 0, bump: 0, ref: Math.max(0.3, A.gain), trace: [], next: 0, lead: 0, swap: null, sync: false, used: {}, key: 0, keyW: 0, keyInfo: null, echo: false, gridConf: Math.min(A.gridConf ?? 1, B.gridConf ?? 1) };
   }
 
   sample(dt, decks) {
     const m = this.mix, A = decks[m.from], B = decks[1 - m.from], db = dt * A.bpm / 60;
     const ga = audible(A), gb = audible(B), w = Math.min(ga, gb) * db, ms = beatError(A, B);
-    m.beats += db; m.secs += dt; m.sync = m.sync || B.sync || A.sync; m.echo = m.echo || A.echo;
+    m.beats += db; m.secs += dt; m.sync = m.sync || B.sync || A.sync; m.echo = m.echo || A.echo; if (A.echo) m.used.echo = 1; if (A.loop) m.used.loop = 1; if (Math.abs((A.filter ?? 0.5) - 0.5) > 0.2) m.used.filter = 1;
     m.w += w; m.beatSum += w * beatPoints(ms); m.late += w * ms;
     const p = phraseOffset(A, B); m.phr.set(p, (m.phr.get(p) || 0) + w);
     const la = bassOf(A), lb = bassOf(B);
@@ -121,7 +122,7 @@ class Judge {
     parts.bass = 100; notes.bass = 'No overlap, so no clash.'; const k = keyMatch(A.key, B.key, A.shift, B.shift); parts.key = lerp(86, k.score, 0.35); notes.key = k.label + '.';
     const jump = Math.abs(20 * Math.log10(clamp(B.gain / Math.max(0.1, A.gain), 0.05, 20)));
     parts.level = clamp(100 - silence * 70 - Math.max(0, jump - 2) * 9, 0, 100); notes.level = silence > 0.25 ? `${silence.toFixed(1)} s of silence.` : 'No gap.';
-    const mm = m || { A, B, from: A.id, beats: 0, trace: [], sync: B.sync, gridConf: Math.min(A.gridConf ?? 1, B.gridConf ?? 1) };
+    const mm = m || { A, B, from: A.id, beats: 0, trace: [], used: { echo: A.echo ? 1 : 0 }, sync: B.sync, gridConf: Math.min(A.gridConf ?? 1, B.gridConf ?? 1) };
     return this.finish('Cut', mm, parts, notes, B, { late: err, phraseOff: 0, clash: 0 });
   }
 
@@ -134,7 +135,7 @@ class Judge {
     if (parts.phrase < 25) score = Math.min(score, 64);
     score = Math.round(score);
     const worst = Object.keys(WEIGHTS).map(k => [k, (100 - parts[k]) * WEIGHTS[k]]).sort((x, y) => y[1] - x[1])[0];
-    return { kind, score, grade: gradeOf(score), parts, notes, tip: worst[1] < 260 ? 'Nothing to fix. Do it again without the beat meter.' : tipFor(worst[0], parts, extra, kind), worst: worst[0], beats: Math.round(m.beats), trace: m.trace, from: m.A.title, to: B.title, fromId: m.A.trackId, toId: B.trackId, fromDeck: m.from ?? 0, sync: !!m.sync, shaky: m.gridConf < 0.3, extra };
+    return { kind, score, grade: gradeOf(score), parts, notes, tip: worst[1] < 260 ? 'Nothing to fix. Do it again without the beat meter.' : tipFor(worst[0], parts, extra, kind), worst: worst[0], beats: Math.round(m.beats), trace: m.trace, from: m.A.title, to: B.title, fromId: m.A.trackId, toId: B.trackId, fromDeck: m.from ?? 0, sync: !!m.sync, used: m.used || {}, shaky: m.gridConf < 0.3, extra };
   }
 }
 

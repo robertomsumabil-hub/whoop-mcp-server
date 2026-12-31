@@ -6,9 +6,9 @@ const arcAt = t => { for (let i = 1; i < ARC.length; i++) if (t <= ARC[i][0]) re
 const arcName = t => (t < 0.2 ? 'Warm-up' : t < 0.55 ? 'Building' : t < 0.88 ? 'Peak time' : 'Last tracks');
 
 class Crowd {
-  constructor(mode = 'free', length = 720) { this.mode = mode; this.length = length; this.hype = 36; this.t = 0; this.stale = 0; this.score = 0; this.combo = 0; this.bestCombo = 0; this.played = []; this.lastTrack = null; this.over = false; this.mixes = []; this.avgE = 0.5; this.peak = 36; }
+  constructor(mode = 'free', length = 720, want = null) { this.want = want; this.low = 100; this.trust = 0.62; this.mode = mode; this.length = length; this.hype = 36; this.t = 0; this.stale = 0; this.score = 0; this.combo = 0; this.bestCombo = 0; this.played = []; this.lastTrack = null; this.over = false; this.mixes = []; this.avgE = 0.5; this.peak = 36; }
   progress() { return this.mode === 'night' ? clamp(this.t / this.length) : 0.45; }
-  wants() { return arcAt(this.progress()); }
+  wants() { return this.want ?? arcAt(this.progress()); }
 
   // `s`: { track: {id, energy}, energyNow, silent, live: {ms, clash}, mixing }
   tick(dt, s) {
@@ -21,15 +21,15 @@ class Crowd {
       if (jump > 0.38 && !this.dropCool) { this.hype += 7; this.dropCool = 12; ev.push({ type: 'drop' }); }
       this.dropCool = Math.max(0, (this.dropCool || 0) - dt);
       const fit = 1 - Math.min(1, Math.abs(s.track.energy - this.wants()) * 1.7);
-      target = 34 + 30 * fit + 14 * e + Math.min(16, this.combo * 4);
+      target = 34 + 30 * fit + 14 * e + Math.min(16, this.combo * 4) + (this.trust - 0.62) * 60; // they remember how the last mixes felt
       const bored = smooth(150, 260, this.stale); target -= 46 * bored; if (bored > 0.5 && !this.warned) { this.warned = true; ev.push({ type: 'bored' }); } if (bored < 0.1) this.warned = false;
     } else if (s.silent) { target = 0; rate = 0.22; }
     this.hype += (target - this.hype) * (1 - Math.exp(-dt * rate));
     if (s.mixing && s.live) { const ms = Math.abs(s.live.ms); if (ms > 38) { this.hype -= dt * lerp(1.5, 5, smooth(38, 110, ms)); this.wince = 1; } if (s.live.clash > 0.5) this.hype -= dt * 0.7; }
     this.wince = Math.max(0, (this.wince || 0) - dt * 1.5);
-    this.hype = clamp(this.hype, 0, 100); this.peak = Math.max(this.peak, this.hype);
+    this.hype = clamp(this.hype, 0, 100); this.peak = Math.max(this.peak, this.hype); if (this.t > 12) this.low = Math.min(this.low, this.hype);
     if (s.track) this.score += dt * this.hype * 0.12;
-    if (this.mode === 'night') { if (this.t >= this.length) { this.over = true; ev.push({ type: 'end' }); } else if (this.hype < 2 && this.t > 20) { this.over = true; ev.push({ type: 'cleared' }); } }
+    if (this.mode !== 'free') { if (this.mode === 'night' && this.t >= this.length) { this.over = true; ev.push({ type: 'end' }); } else if (this.hype < 2 && this.t > 20) { this.over = true; ev.push({ type: 'cleared' }); } }
     return ev;
   }
 
@@ -41,9 +41,9 @@ class Crowd {
     return { score: Math.round(clamp(s, 0, 100)), why };
   }
   mix(result, from, to, assist = 1) {
-    const pick = this.rate(from, to), good = result.score >= 72;
+    const pick = this.rate(from, to), good = result.score >= 72; this.trust = lerp(this.trust, result.score / 100, 0.5);
     this.combo = good ? this.combo + 1 : 0; this.bestCombo = Math.max(this.bestCombo, this.combo);
-    this.hype = clamp(this.hype + (result.score - 62) * 0.42 + (pick.score - 55) * 0.12, 0, 100); this.peak = Math.max(this.peak, this.hype);
+    this.hype = clamp(this.hype + (result.score - 62) * (result.score < 62 ? 0.7 : 0.42) + (pick.score - 55) * 0.12, 0, 100); this.peak = Math.max(this.peak, this.hype);
     const pts = Math.round((result.score * 10 + pick.score * 3) * (1 + Math.min(this.combo, 8) * 0.15) * assist * (result.sync ? 0.6 : 1));
     this.score += pts; if (from) this.played.push(from.id); this.mixes.push({ ...result, trace: undefined, pick: pick.score }); return { pick, pts };
   }

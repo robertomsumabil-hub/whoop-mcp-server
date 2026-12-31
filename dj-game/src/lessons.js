@@ -29,7 +29,7 @@ const LESSONS = [
     const knock = ms => a => { for (const i of [0, 1]) if (!D(a, i).playing) D(a, i).play(true); D(a, 1).sync(D(a, 0)); D(a, 1).synced = false; setTimeout(() => D(a, 1).seek(D(a, 1).position() + ms / 1000), 60); };
     const locked = beats => hold(a => a.judge.live && Math.abs(a.judge.live.ms) < 16, beats * 0.5);
     return [
-      { say: 'Push both channel fader up with the crossfader in the middle.', done: hold(a => D(a, 0).k.vol > 0.6 && D(a, 1).k.vol > 0.6 && Math.abs(a.eng.x) < 0.3, 0.4) },
+      { say: 'Push both channel faders up with the crossfader in the middle.', done: hold(a => D(a, 0).k.vol > 0.6 && D(a, 1).k.vol > 0.6 && Math.abs(a.eng.x) < 0.3, 0.4) },
       { say: 'Hear the double kick? Deck 2 is behind. Push the edge of its jog wheel forward in small taps until the kicks become one.', enter: knock(-90), hint: a => msHint(a), done: locked(8) },
       { say: 'Now deck 2 is ahead. Drag its jog back.', enter: knock(70), hint: a => msHint(a), done: locked(8) },
       { say: 'Ears only: the beat meter is off. Listen for the flam, fix it, and hold it for 12 beats.', enter: a => { a.blind = true; knock(Math.random() < 0.5 ? -60 : 60)(a); }, leave: a => (a.blind = a.ears), hint: () => 'If a tap makes it worse, go the other way.', done: locked(12) }];
