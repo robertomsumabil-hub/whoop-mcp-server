@@ -122,7 +122,8 @@ const app = window.app = {
     for (const e of this.crowd.tick(dt, { track, energyNow: L.energyNow, silent: this.judge.solo >= 0 && !heard, live: this.judge.live, mixing: !!this.judge.mix })) this.onCrowd(e);
     if (this.les.steps && !this.les.busy && !this.les.complete) { const s = this.les.steps[this.les.n], r = s && s.done(this, dt); if (r === true) this.nextStep(); else if (s) this.les.p = +r || 0; }
     const sum = au[0] + au[1], mix = sum > 0.02 ? au[1] / sum : lead; this.club.frame(dt, { beat: heard ? E.decks[lead].beat(vis) : now / 2000, hype: this.crowd.hype / 100, energy: heard ? clamp(L.energyNow * Math.max(0.35, Math.min(1, L.low))) : 0, mix, playing: heard });
-    const lane = $('#lane'), G = this.guide; if (lane.hidden === !!(G && !G.race)) lane.hidden = !(G && !G.race); if (G && !G.race) drawLane(lane, G, this.gf, E.decks[this.gf].bpm || 120, E.ctx.currentTime - vis, this.pops, now); drawWaves($('#wave'), E.decks, S, vis, this.blind); for (const d of E.decks) { drawJog(this.jogs[d.id], d, vis); if ((this.tick + d.id * 2) % 4 === 0) drawOverview(this.overs[d.id], d); }
+    // The waveforms are covered while the results are up, so do not draw them.
+    if (!document.body.classList.contains('done')) { const lane = $('#lane'), G = this.guide; if (lane.hidden === !!(G && !G.race)) lane.hidden = !(G && !G.race); if (G && !G.race) drawLane(lane, G, this.gf, E.decks[this.gf].bpm || 120, E.ctx.currentTime - vis, this.pops, now); drawWaves($('#wave'), E.decks, S, vis, this.blind); for (const d of E.decks) { drawJog(this.jogs[d.id], d, vis); if ((this.tick + d.id * 2) % 4 === 0) drawOverview(this.overs[d.id], d); } }
     this.paint(S, track); if (this.tick % 3 === 0) for (const s of this.syncs) s();
     if (this.murmur) this.murmur.g.gain.setTargetAtTime((0.05 + 0.12 * (1 - this.crowd.hype / 100)) * this.roomGain(), E.ctx.currentTime, 0.5); else if (this.noise) this.murmur = E.sfx(this.noise.murmur, 0.08, true);
   },

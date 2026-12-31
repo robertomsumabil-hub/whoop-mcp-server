@@ -48,7 +48,7 @@ const Next = {
     const el = $('#tray'), f = this.pickFor(), v = this.lv, D2 = this.eng.decks, C = this.crowd, coming = !f && v && v.L.type === 'set' && !this.judge.mix && D2 && !this.finale && D2.find(d => d.spent && (d.loading || v.queue.length)), done = v ? v.run.mixes.length : C.mixes.length;
     const sig = this.mode === 'home' || this.les.def || this.drill || (v && v.over) ? '' : f ? `pick${f.id}|${done}` : coming ? 'load' + (coming.loading || {}).id : ''; if (sig === this.traySig) return; this.traySig = sig; document.body.classList.toggle('tray-on', !!sig); el.hidden = !sig; if (!sig) { this.tray = null; return; }
     if (coming) { const it = coming.loading || this.lib.items.find(t => t.id === v.queue[0]) || { title: '' }; this.tray = {}; el.innerHTML = `<div class="th"><b>Next up: ${esc(it.title)}</b><span>Coming to deck ${coming.id + 1} by itself. Get its fader and low down.</span></div><div class="spin"><i></i></div>`; return; }
-    const S = this.suggest(4), want = C.wants(); this.tray = { list: S.map(s => s.t), sug: S, sel: 0, want, deck: f.id, asked: !!(v && Array.isArray(v.L.want)) }; this.warmNext(S.slice(0, 2).map(s => s.t.id)); this.paintTray();
+    const S = this.suggest(4), want = C.wants(); this.tray = { list: S.map(s => s.t), sug: S, sel: 0, want, deck: f.id, asked: !!(v && Array.isArray(v.L.want)) }; this.warmNext(S.map(s => s.t.id)); this.paintTray();
   },
   paintTray() {
     const T = this.tray, el = $('#tray'); if (!T || !T.list) return; const w = Math.round(T.want * 10);

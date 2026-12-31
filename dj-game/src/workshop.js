@@ -127,7 +127,7 @@ const Shop = {
     const [a, b] = this.eng.decks, dr = this.drill; if (!a.track || !b.track) return; for (const d of [a, b]) { if (d.loop) { d.loop = null; d.post({ t: 'loop' }); } if (d.echo) d.clearEcho(); if (first) { d.cue = d.grid.timeOf(d.dropBeat); d.hot[0] = d.cue; d.seek(d.cue); } }
     if (first) a.play(true); if (dr.def.race === 'tempo') { a.pick = true; return; } if (dr.def.both && !b.playing) { b.seek(b.grid.timeOf(b.dropBeat + mod(a.beat() - a.dropBeat, 32))); b.play(true); } if (!dr.def.both && b.playing) { b.play(false); b.seek(b.cue); } b.sync(a, 0); b.pick = true; if (!dr.def.both || dr.def.noSync) b.synced = false;
     // Deck 1 may only just have started. Line them up again once both are really running.
-    else setTimeout(() => this.drill === dr && a.playing && b.playing && b.sync(a, 0), 140);
+    else { const line = () => { if (this.drill !== dr || !a.playing || !b.playing) return; if (!(a.rep.rate > 0)) return setTimeout(line, 60); b.sync(a, 0); }; setTimeout(line, 140); }
   },
   drillTick(dt) {
     const dr = this.drill, G = this.guide, [a, b] = this.eng.decks; if (dr.busy || dr.over) return;
