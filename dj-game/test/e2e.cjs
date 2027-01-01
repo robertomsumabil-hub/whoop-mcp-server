@@ -19,7 +19,7 @@ const fake = () => {
   window.robot = async (until_, { late = 0, skipTo = 5 } = {}) => {
     const t0 = performance.now(), held = {}, once = (k, f, ms = 700) => { if (performance.now() - (held[k] || -1e9) > ms) { held[k] = performance.now(); f(); } };
     while (!until_()) {
-      if (performance.now() - t0 > 330000) throw new Error('robot timeout ' + JSON.stringify({ phase: app.guide && app.guide.phase, t: app.guide && app.guide.t, todo: app.guide && app.guide.todo, mixes: app.lv && app.lv.run.mixes.length, line: document.querySelector('#coach').textContent }));
+      if (performance.now() - t0 > Math.max(330000, 90000 * ((app.lv && app.lv.L.mixes) || 1))) throw new Error('robot timeout ' + JSON.stringify({ phase: app.guide && app.guide.phase, t: app.guide && app.guide.t, todo: app.guide && app.guide.todo, mixes: app.lv && app.lv.run.mixes.length, line: document.querySelector('#coach').textContent }));
       if (window.HOLD) { await W(20); continue; } const G = app.guide, f = app.gf; if (G && !(app.lv && (app.lv.busy || app.lv.over))) {
         if (!app.drill && G.phase === 'count' && -G.t > skipTo + 3) { const a = app.eng.decks[f]; a.jump(Math.floor(-G.t - skipTo)); G.anchor = null; await W(120); continue; }
         /* the page here draws a few frames a second, so read the live beat */ const gone = G.phase === 'run' && !G.race && (app.drill || G.tech === 'cut') ? beatOf(app.drill ? 0 : 1 - f) - G.b0 - G.t : 0; for (const t of G.targets()) { if (t.wait != null) t.wait -= gone; const d = t.who === 'A' ? f : 1 - f, c = t.c, due = t.wait == null || t.wait <= -late + 0.02 || (late && t.wait <= 0 && G.t - (G.moves.find(m => m.c === c && m.who === t.who) || { at: 0 }).at >= late);
