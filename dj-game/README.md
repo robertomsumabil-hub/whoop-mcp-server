@@ -16,6 +16,7 @@ Everything is in one file: `hold-the-floor.html`. There is nothing to install.
 5. Press **Play level 1**.
 
 It also works with a mouse and keyboard. The keys are listed under **Controller**.
+On a small laptop, press **Full screen** for more room.
 
 ### Controllers
 
