@@ -43,7 +43,7 @@ const Gear = {
     if (m === 'jump') return JUMPS.map(j => (j < 0 ? '\u2212 ' : '+ ') + Math.abs(j)); if (m === 'bl') return LOOPS.map(b => 'Loop ' + beatName(b)); if (m === 'smp') return SHOTS.map(s => s[0]); if (m === 'keys') return d.info ? this.scaleOf(d).map(n => NOTE_NAMES[mod(n, 12)]) : Array(8).fill('Note'); if (m === 'ks') return Array(8).fill('\u2013'); return PAD_FX[m].map(f => f[0]);
   },
   scaleOf(d) { const k = d.info.key, root = 60 + k.pc - (k.pc > 6 ? 12 : 0); return (k.minor ? [0, 2, 3, 5, 7, 8, 10, 12] : [0, 2, 4, 5, 7, 9, 11, 12]).map(n => root + n); },
-  setPadMode(d, m) { if (d.padMode === m) return; if (d.slip) d.slipOff(); this.holdFx(d, null); d.padMode = m; this.paintPads(d); if (m === 'ks') this.toast('Key shift is not in this game. If two songs clash, pick a song whose key fits.'); },
+  setPadMode(d, m) { if (d.padMode === m) return; if (d.slip) d.slipOff(); this.holdFx(d, null); d.padMode = m; this.paintPads(d); if (m === 'smp') this.loadShots(); if (m === 'ks') this.toast('Key shift is not in this game. If two songs clash, pick a song whose key fits.'); },
   paintPads(d) { const r = this.roots && this.roots[d.id]; if (!r) return; const n = this.padNames(d); r.pads.forEach((b, i) => { if (b.textContent !== n[i]) b.textContent = n[i]; b.classList.toggle('sm', d.padMode !== 'hot'); }); r.mode.textContent = PAD_MODES[d.padMode].name; r.mode.classList.toggle('alt', d.padMode !== 'hot'); },
   holdFx(d, f) { const X = this.eng.fx; if (!f && !X.held[d.id]) return; X.held[d.id] = f; X.apply(); },
   // One pad, in one mode, pressed or let go.
@@ -54,9 +54,11 @@ const Gear = {
     if (m === 'jump') return on && d.jump(JUMPS[i]); if (m === 'bl') return on && d.setLoop(LOOPS[i]); if (m === 'smp') return on && (clear ? this.stopShots() : this.shot(i)); if (m === 'keys') return on && this.stab(d, i);
     const f = PAD_FX[m] && PAD_FX[m][i]; if (!f) return; if (['roll', 'rev', 'brake'].includes(f[1])) return on ? d.slipOn(f[1], f[2]) : d.slipOff(); this.holdFx(d, on ? { k: f[1], beats: f[2], amt: 0.75 } : null);
   },
+  // Made once, as soon as a controller or the Sampler pads are in use, so the first press already sounds.
+  loadShots() { return (this.shotsJob ||= this.jobs.run({ cmd: 'shots', sr: 44100 }).then(({ shots }) => { this.shots = shots.map(s => { const b = this.eng.ctx.createBuffer(2, s.L.length, 44100); b.copyToChannel(s.L, 0); b.copyToChannel(s.R, 1); return b; }); }).catch(e => { console.warn('shots', e.message); this.shotsJob = null; })); },
   // Sampler: eight sounds over the top of the mix. On the 1, the crowd answers.
   async shot(i) {
-    if (!this.shots) { if (this.shotsJob) return; this.shotsJob = this.jobs.run({ cmd: 'shots', sr: 44100 }); const { shots } = await this.shotsJob; this.shots = shots.map(s => { const b = this.eng.ctx.createBuffer(2, s.L.length, 44100); b.copyToChannel(s.L, 0); b.copyToChannel(s.R, 1); return b; }); }
+    if (!this.shots) { const asked = performance.now(); await this.loadShots(); if (!this.shots || performance.now() - asked > 250) return; } // a horn that comes late is worse than none
     const c = this.eng.ctx, s = c.createBufferSource(), g = c.createGain(); s.buffer = this.shots[i]; g.gain.value = 0.55; s.connect(g); g.connect(this.eng.mix); s.start(); (this.playingShots ||= new Set()).add(s); s.onended = () => this.playingShots.delete(s);
     const l = this.lead(); if (l.playing && this.mode !== 'home' && performance.now() - (this.shotAt || 0) > 9000) { const off = Math.abs(wrap(l.beat(), 16)); if (off < 0.3) { this.shotAt = performance.now(); this.crowd.hype = Math.min(100, this.crowd.hype + 3); this.cheer('cheer', 0.5); } }
   },
