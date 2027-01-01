@@ -14,7 +14,7 @@ function camelot(pc, minor) {
   return { n: mod((maj * 7) % 12 + 7, 12) + 1, minor };
 }
 const camelotName = (pc, minor) => { const c = camelot(pc, minor); return c.n + (c.minor ? 'A' : 'B'); };
-const keyName = (pc, minor) => NOTES[pc] + (minor ? 'm' : '');
+const keyName = (pc, minor) => (minor ? { 1: 'C#', 8: 'G#' }[pc] || NOTES[pc] : NOTES[pc]) + (minor ? 'm' : '');
 
 // How well two keys sit together, 0-100. Shifts are in semitones and come from
 // the tempo sliders: this player has no key lock, so moving tempo moves pitch.

@@ -34,22 +34,39 @@ The presets were checked against the mapping files of the
 DDJ-FLX4 has also been played for real. The others have not. If the tempo slider
 works backwards, press **Tempo direction** under **Controller**.
 
+### Every control on the DDJ-FLX4
+
+| Control | In the game |
+| --- | --- |
+| HOT CUE pads | 1 to 4 jump to Start, Drop, Break, Out. 5 and 6 loop 4 and 8 beats, 7 skips back 16, 8 is the echo. A button under **Controller** turns 5 to 8 into plain hot cues. SHIFT + pad clears a cue |
+| PAD FX pads | Rolls, echo, reverb, flanger, gate and brake, for as long as you hold the pad. The song comes back where it would have been |
+| BEAT JUMP pads | Skip 1, 2, 4 or 8 beats back or forward |
+| SAMPLER pads | Horn, siren, riser, boom, hey, clap, laser, drop. SHIFT + pad stops them |
+| SHIFT + a pad mode | Keyboard (chords in the song's key), more pad effects, Beat Loop from 1/4 to 32 beats. Key Shift is not in the game |
+| IN / 4 BEAT, OUT, RELOOP/EXIT | Tap IN and OUT to mark a loop, or hold IN for four beats. EXIT leaves it and brings it back |
+| CUE/LOOP CALL | Halves or doubles a loop. Without one, jumps to the next or previous cue. With SHIFT, 16 beats back or forward |
+| BEAT FX | SELECT, BEAT, CH SELECT, LEVEL/DEPTH and ON/OFF, with echo, reverb, flanger and gate |
+| SHIFT + CUE, + BEAT SYNC, + PLAY | Back to the start, tempo range, play backwards |
+| SMART FADER, SMART CFX, MASTER CUE | Their numbers are not published. Press each one once on the **Controller** page and say which it was |
+| MASTER LEVEL, HEADPHONES LEVEL, MIC LEVEL | Handled inside the controller |
+
+The **Controller** page draws the FLX4. Every control lights up when you touch it and
+says what it does. The lesson **The other buttons** walks through the extras.
+
 ### Sound
 
-The room and your headphones each go to an output you choose. Open **Sound**:
+The first time, the game asks where your speaker is plugged in, plays a sound, and
+asks if you heard it. It never asks for the microphone to play through speakers.
 
-1. Press **Find my speakers** and choose **Allow**. Chrome hides the names of the
-   outputs until the microphone is allowed. It is switched off again at once.
-2. Under **The room**, press each output until the chime comes out of your speakers.
-3. Under **Your headphones**, press each one until it chimes in your ears.
-
-The room and the headphones can be on different devices, on the two outputs of the
-controller, or on one output with a split cable. The choice is remembered by name.
-Opened as a file, Chrome may ask for the microphone again each time.
+- **Speaker in the back of the FLX4** is the easiest: speaker and headphones both work
+  with no permission. Choose the FLX4 as the computer's sound output.
+- **Speaker in the computer, headphones in the FLX4** uses two outputs. Chrome only
+  lets a page use a second output after the microphone is allowed, so **Connect my
+  headphones** asks for that once. Nothing is recorded.
 
 ## Levels
 
-40 levels in eight rooms, five in each: the bedroom, house party, back bar, rooftop,
+48 levels in eight rooms, six in each: the bedroom, house party, back bar, rooftop,
 basement, warehouse, beach and main stage. Levels in a room open one after another.
 Pass three of them and the next room opens.
 
@@ -90,7 +107,15 @@ To open every level at once, use the switch under
 
 ## Music
 
-18 original house tracks are built in, from 118 to 128 BPM, made by the page itself.
+30 original tracks are built in, made by the page itself: downtempo, reggaeton and
+tropical pop from 88 to 102 BPM, disco and Afro house from 108 to 113, house, tropical,
+melodic and trance from 118 to 128, garage, trance, techno and hard dance from 132 to 150,
+and drum and bass at 174 and 176. An 88 BPM song also mixes into 176: one slow beat is
+two fast ones.
+
+There is no key lock, so speeding a song up raises its pitch, like vinyl. The **Fit**
+column under **Music** counts that in. After a blend with Sync, the new song eases back to
+its own speed, so a set can climb.
 
 ### From rekordbox
 
@@ -112,7 +137,8 @@ Drop in MP3, M4A (AAC), WAV, FLAC or AIFF files. Apple Lossless will not open. S
 other streaming services will not open; bought or downloaded files will.
 
 For these, the page finds the tempo, the beat grid, the first beat of each phrase
-and the key by listening. That works best on music with a steady kick.
+and the key by listening. That works best on music with a steady kick. On garage and
+swung hip-hop the speed is right but the beat can land half a beat off.
 
 - If a track says **Beat grid unsure**, or the beat lines sit off the kicks, use
   **Grid** on the deck.

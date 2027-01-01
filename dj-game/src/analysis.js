@@ -209,7 +209,8 @@ function analyseTrack(L, R, sr, known = {}) {
   const loud = Math.sqrt(rms.filter(v => v > refE * 0.4).reduce((a, v) => a + v * v, 0) / Math.max(1, rms.filter(v => v > refE * 0.4).length)) || 0.1;
   const key = known.key || keyFromChroma(chroma.total);
 
-  // Which beat is the 1, then which bar starts the 8-bar phrase.
+  // Which beat is the 1, then which bar starts the 8-bar phrase. Chords change on the 1 in nearly
+  // everything; a snare on 2 and 4 is only a hint, since broken beats put it elsewhere.
   let downConf = 1, moved = 0;
   if (known.first == null) {
     const vec = (i, w) => { const v = new Float32Array(15); for (let j = i; j < i + w; j++) { const f = feat[j]; if (!f) continue; let s = 1e-9; for (const c of f.c) s += c * c; s = Math.sqrt(s); for (let k = 0; k < 12; k++) v[k] += f.c[k] / s / w; v[12] += 1.6 * f.l / refL / w; v[13] += 1.2 * f.m / refE / w; v[14] += 2 * f.h / refE / w; } return v; };
@@ -218,7 +219,7 @@ function analyseTrack(L, R, sr, known = {}) {
     for (let i = 2; i < nb - 2; i++) { bar[i % 4] += dist(vec(i - 2, 2), vec(i, 2)); back[i % 4] += feat[i].hit; }
     for (let i = 8; i < nb - 8; i++) bar[i % 4] += 1.5 * dist(vec(i - 8, 8), vec(i, 8)) ** 1.5;
     const tb = back.reduce((a, v) => a + v, 1e-9), ta = bar.reduce((a, v) => a + v, 1e-9);
-    const s = bar.map((v, k) => 4 * v / ta + 0.8 * (back[(k + 1) % 4] + back[(k + 3) % 4] - back[k] - back[(k + 2) % 4]) / tb);
+    const s = bar.map((v, k) => 4 * v / ta + 0.3 * (back[(k + 1) % 4] + back[(k + 3) % 4] - back[k] - back[(k + 2) % 4]) / tb);
     const ord = [0, 1, 2, 3].sort((x, y) => s[y] - s[x]), d = known.grid ? mod(-b0, 4) : ord[0]; downConf = known.grid ? 1 : clamp((s[d] - s[ord[1]]) * 8);
     const ph = new Array(8).fill(0), nbar = Math.floor((nb - d) / 4);
     for (let q = 2; q < nbar - 2; q++) ph[q % 8] += dist(vec(d + q * 4 - 8, 8), vec(d + q * 4, 8)) ** 2;

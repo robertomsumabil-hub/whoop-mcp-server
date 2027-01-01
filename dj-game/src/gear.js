@@ -48,6 +48,7 @@ const Gear = {
   holdFx(d, f) { const X = this.eng.fx; if (!f && !X.held[d.id]) return; X.held[d.id] = f; X.apply(); },
   // One pad, in one mode, pressed or let go.
   pad(d, m, i, on, clear) {
+    if (on) this.lastPad = { d: d.id, m, i };
     const five = store.get('pads58', 'tools') === 'cues';
     if (m === 'hot') { if (!on) return; if (clear) return d.hotcue(i, true); if (i < 4 || five) return d.hotcue(i); return i === 4 ? d.setLoop(4) : i === 5 ? d.setLoop(8) : i === 6 ? d.jump(-16) : d.echoOut(); }
     if (m === 'jump') return on && d.jump(JUMPS[i]); if (m === 'bl') return on && d.setLoop(LOOPS[i]); if (m === 'smp') return on && (clear ? this.stopShots() : this.shot(i)); if (m === 'keys') return on && this.stab(d, i);

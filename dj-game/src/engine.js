@@ -69,11 +69,12 @@ class Deck {
   slipOff() { const s = this.slip; if (!s) return; const p = this.position(); this.slip = null; if (s.kind === 'roll') { const l = s.loop; this.post(l ? { t: 'loop', a: l.a * this.sr, b: l.e * this.sr } : { t: 'loop' }); } else this.post({ t: 'mul', v: 1 }); this.seek(p); }
   jump(beats) { if (!this.track) return; const p = this.position(); this.seek(this.grid.timeOf(this.grid.beatAt(p) + beats)); }
   // `off` is how many beats off a phrase the start was. Given that, land on the phrase, not just on the nearest beat.
+  // In double time the phrase is counted in the fast song's beats.
   sync(o, off = null) {
     if (!this.track || !o.track) return; const r = tempoRatio(o.bpm, this.grid.bpm); let rate = o.bpm * (r === 1 ? 1 : r) / this.grid.bpmAt(this.position());
     if (Math.abs(rate - 1) > this.range) this.range = Math.abs(rate - 1) <= 0.16 ? 0.16 : 0.5;
     this.setTempo((rate - 1) / this.range); this.synced = true;
-    if (this.playing && o.playing) { const near = () => beatError({ beat: o.beat(), bpm: o.bpm }, { beat: this.beat(), bpm: this.bpm }) / 1000, d = off != null ? (r === 1 ? wrap(o.beat() - this.beat(), 16) * 60 / this.bpm : Math.round(wrap(o.beat() - Math.round(this.beat()), 16)) * 60 / o.bpm + near()) : near(); this.seek(this.position() + d * this.rate); }
+    if (this.playing && o.playing) { const a = r === 2 ? 2 : 1, b = r === 0.5 ? 2 : 1, d = off != null ? wrap(o.beat() * a - this.beat() * b, 16) * 60 / (o.bpm * a) : beatError({ beat: o.beat(), bpm: o.bpm }, { beat: this.beat(), bpm: this.bpm }) / 1000; this.seek(this.position() + d * this.rate); }
     this.eng.onchange(this.id);
   }
   // A song that was bent to match goes back to its own speed once it has the floor, about one percent every two seconds.
@@ -146,9 +147,20 @@ class Engine {
     const m = (this.merge = c.createChannelMerger(n)); if (split) { const mono = x => { const g = c.createGain(); g.channelCount = 1; g.channelCountMode = 'explicit'; x.connect(g); return g; }; mono(this.master).connect(m, 0, 0); mono(this.phones).connect(m, 0, 1); }
     else { const pair = (x, p) => { const s = c.createChannelSplitter(2); x.connect(s); s.connect(m, 0, p * 2); s.connect(m, 1, p * 2 + 1); }; pair(this.master, r); if (both) pair(this.phones, q); } m.connect(D);
   }
+  // A device is opened by asking for it, never through the constructor: given a number that no longer exists, the
+  // constructor quietly opens the normal output, while asking fails.
   async second(place) {
-    const c = this.ctx; let s = this.pc; if (!s || s.id !== place.id) { this.dropSecond(); const x = new AudioContext({ sinkId: place.id || '', sampleRate: c.sampleRate, latencyHint: 'interactive' }); s = this.pc = { x, id: place.id, feed: c.createMediaStreamDestination() }; s.src = x.createMediaStreamSource(s.feed.stream); let bad; const failed = new Promise((_, no) => { bad = no; x.onerror = () => no(new Error('no-device')); }); const up = x.resume(); await Promise.race([up, failed, new Promise((_, no) => setTimeout(() => no(new Error('no-device')), 4000))]); bad && failed.catch(() => {}); if (this.pc !== s) return; }
+    const c = this.ctx; let s = this.pc; if (!s || s.id !== place.id) { this.dropSecond(); const x = new AudioContext({ sampleRate: c.sampleRate, latencyHint: 'interactive' }); s = this.pc = { x, id: place.id, feed: c.createMediaStreamDestination() }; s.src = x.createMediaStreamSource(s.feed.stream); const failed = new Promise((_, no) => { x.onerror = () => no(new Error('no-device')); }); 
+      // Before the first click Chrome keeps every sound waiting, so there is nothing to wait for yet.
+      const cold = navigator.userActivation && !navigator.userActivation.hasBeenActive, go = () => x.state !== 'closed' && x.resume().catch(() => {}); if (cold) for (const e of ['pointerup', 'keydown']) window.addEventListener(e, go, { once: true });
+      const up = (place.id ? x.setSinkId(place.id) : Promise.resolve()).then(() => (cold ? void go() : x.resume())); failed.catch(() => {});
+      try { await Promise.race([up, failed, new Promise((_, no) => setTimeout(() => no(new Error('no-device')), 4000))]); } catch (e) { if (this.pc === s) this.dropSecond(); throw e; } if (this.pc !== s) return;
+      // Unplugged later on: say so. A context that lost its device may carry on over the normal output, and then the
+      // whole room hears the next song.
+      const gone = () => { if (this.pc !== s || (place.id && x.sinkId === place.id && x.state === 'running')) return; this.dropSecond(); this.outs.phones = null; this.onlost && this.onlost(); }; x.onerror = gone; x.onsinkchange = gone; }
     try { s.src.disconnect(); s.m && s.m.disconnect(); } catch { /* fresh */ } this.phones.connect(s.feed); const D = s.x.destination, p = place.pair && place.pair * 2 + 2 <= D.maxChannelCount ? place.pair : 0; D.channelCount = Math.min(D.maxChannelCount, p * 2 + 2); D.channelInterpretation = p ? 'discrete' : 'speakers'; this.outs.phones = { ...place, pair: p };
+    // Some drivers report two channels for a moment after opening. Look once more before settling for the wrong sockets.
+    if (!p && place.pair && !s.again) { s.again = true; setTimeout(() => this.pc === s && place.pair * 2 + 2 <= D.maxChannelCount && this.second(place).catch(() => {}), 800); }
     if (!p) { s.src.connect(D); return; } const m = (s.m = s.x.createChannelMerger(p * 2 + 2)), sp = s.x.createChannelSplitter(2); s.src.connect(sp); sp.connect(m, 0, p * 2); sp.connect(m, 1, p * 2 + 1); m.connect(D);
   }
   dropSecond() { const s = this.pc; this.pc = null; if (s) { try { this.phones.disconnect(s.feed); } catch { /* not wired */ } s.x.close().catch(() => {}); } }

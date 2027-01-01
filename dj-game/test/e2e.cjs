@@ -34,6 +34,8 @@ const fake = () => {
   window.ramp = async (f, a, b, ms) => { const t = performance.now(); let p = 0; while (p < 1) { p = Math.min(1, (performance.now() - t) / ms); f(a + (b - a) * p); await W(30); } };
 };
 const S = {
+  // The lesson on the extra buttons, played on the controller.
+  async extras() { await app.midi.connect(); app.startLesson(9); await step(0); const t=(s,n,ms=60)=>new Promise(async r=>{hw.raw(s,n,127);await W(ms);hw.raw(s,n,0);await W(120);r();}); const said=[]; const S=()=>said.push(document.querySelector('#lesson .say')?.textContent.slice(0,40)); hw.play(0);hw.vol(0,1);await step(1);S();await t(0x90,0x10,600);await step(2);S();await t(0x90,0x51);await t(0x90,0x51);await step(3);S();await t(0x90,0x4d);await step(4);S();await t(0x90,0x20);await t(0x97,0x27);await step(5);S();await t(0x90,0x1e);await t(0x97,0x10,400);await step(6);S();await t(0x90,0x22);await t(0x97,0x30);await step(7);S();await t(0x94,0x47);await W(400);await t(0x94,0x47);await lessonDone();return app.les.def.id; },
   // Every button on the DDJ-FLX4 beyond faders and Play, both decks.
   async gear() {
     document.querySelector('[data-start=free]').click(); await until(()=>app.started&&app.eng.decks.every(d=>d.track),40000,'decks'); await app.midi.connect(); await W(500);

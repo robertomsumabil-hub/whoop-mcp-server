@@ -29,6 +29,7 @@ const Sound = {
   },
   keepOutputs() { const o = this.eng.outs, k = p => (!p || p === 'split' ? p : { id: p.id, pair: p.pair, dev: (this.places().find(q => q.id === p.id) || p).dev || '', name: this.placeName(p) }); store.set('outs', { room: k(o.room), phones: k(o.phones) }); this.showSound(); },
   async pickOutput(which, place) {
+    if (which === 'phones') store.set('earsOff', !place);
     const o = this.eng.outs, want = { room: which === 'room' ? place : o.room, phones: which === 'phones' ? place : o.phones }; if (samePlace(want.room, want.phones)) want.phones = null; await this.eng.ctx.resume(); this.outBusy = which; this.renderSound(); let err = '';
     try { await this.eng.setOutputs(want); } catch (e) { err = e.message; } this.outBusy = null; if (err) this.toast(err === 'phones' ? 'That output would not open for headphones. Try another one.' : 'That output would not open. Try another one.'); this.keepOutputs(); this.renderSound(); if (!err) this.testOutput(which); this.autoCue();
   },
@@ -40,7 +41,7 @@ const Sound = {
     try { await this.eng.setOutputs({ room: room || { id: '', pair: 0 }, phones: phones || null }); this.outWait = false; } catch (e) { console.warn('restore', e.message); this.outWait = !named; } this.showSound(); this.renderSound();
   },
   // Never ask for anything on the way into a level. Play on what is there and say where the rest is.
-  noteOutputs() { if (!this.outWait || this.outAsked) return; this.outAsked = true; this.toast('Playing on this computer\u2019s own output. Press Sound to reconnect the rest.'); },
+  noteOutputs() { if (!(this.outWait || this.phonesWait) || this.outAsked) return; this.outAsked = true; this.toast(this.phonesWait ? 'This computer is not sending its sound to the controller yet. Press Sound to see where to switch it.' : 'Playing on this computer\u2019s own output. Press Sound to reconnect the rest.'); },
 
   // ---- the first question
   get gearName() { return (this.midi && this.midi.device && cleanOut(this.midi.device)) || 'controller'; },
@@ -52,20 +53,27 @@ const Sound = {
     return { room: onGear && own ? { id: own.id, pair: 0 } : { id: '', pair: 0 }, phones: gear ? { id: gear.id, pair: ch(gear) >= 4 ? 1 : 0 } : null };
   },
   async choosePlug(plug, quiet) {
-    store.set('plug', plug); if (!quiet) { this.heard = null; store.set('heard', null); } await this.eng.ctx.resume(); await this.eng.refreshDefault(); this.sawFour = this.eng.four; let err = ''; const want = this.planFor(plug);
+    store.set('plug', plug); if (!quiet) store.set('earsOff', false); if (!quiet) { this.heard = null; store.set('heard', null); } await this.eng.ctx.resume(); await this.eng.refreshDefault(); this.sawFour = this.eng.four; let err = ''; const want = this.planFor(plug);
     try { await this.eng.setOutputs(want); } catch (e) { err = e.message; if (err === 'phones') await this.eng.setOutputs({ room: want.room, phones: null }).catch(() => {}); } this.outWait = false; this.outLost = [];
     if (err) this.toast(err === 'phones' ? 'Your headphones would not open. The speaker still works.' : 'That speaker would not open, so I am using this computer\u2019s own output.'); this.keepOutputs(); this.renderSound(); this.autoCue(); if (!quiet) this.testOutput('room');
   },
   async connectPhones() { const ok = await this.listOutputs(true); if (!ok) return this.renderSound(); await this.choosePlug(store.get('plug', 'pc'), true); this.testOutput('room'); if (this.eng.hasPhones) setTimeout(() => this.testOutput('phones'), 1300); else this.toast('I can see your outputs, but no controller. Pick your headphones from the list below.'); this.renderSound(); },
+  // The headphone socket is only there while the computer sends its sound to the controller. When the
+  // controller is plugged in late, or chosen late, the headphones wait and then come back by themselves.
+  get phonesWait() { const s = store.get('outs', null), plug = store.get('plug', null); if (!s || !this.eng || !this.eng.ctx || this.eng.hasPhones || this.eng.sink || store.get('earsOff', false)) return false; return s.phones ? s.phones !== 'split' && !s.phones.id && s.phones.pair > 0 : plug === 'deck' || plug === 'ears'; },
+  async wakePhones() {
+    if (this.probing || !this.phonesWait || (navigator.userActivation && !navigator.userActivation.hasBeenActive)) return; this.probing = true; const now = this.eng.four || (await this.eng.probeFour()); this.probing = false; if (!now || !this.phonesWait) return;
+    await this.eng.refreshDefault(); this.sawFour = this.eng.four; if (store.get('outs', {}).phones) await this.restoreOutputs(); else await this.choosePlug(store.get('plug', 'deck'), true); if (!this.eng.hasPhones) return; this.autoCue(); this.showSound(); this.toast('Your headphones are on, through the controller');
+  },
   // While the page is open, notice when the computer is switched to another output and chime there.
   async watchDefault() {
     if (this.probing || !$('#p-sound').classList.contains('on') || !store.get('plug', null) || this.eng.sink) return; this.probing = true; const now = await this.eng.probeFour(); this.probing = false; if (now === this.sawFour || !$('#p-sound').classList.contains('on')) return; await this.choosePlug(store.get('plug', 'pc'));
   },
-  watchOutputs() { const md = navigator.mediaDevices; if (!md || !md.addEventListener) return; md.addEventListener('devicechange', () => { clearTimeout(this.devT); this.devT = setTimeout(async () => { const was = this.outs, lost = this.outLost || []; if (!was) { this.renderSound(); return; } this.chans = {}; await this.listOutputs(); const saved = store.get('outs', null); if (!saved) return this.renderSound(); await this.restoreOutputs(); const now = this.outLost || []; if (now.length && now.join() !== lost.join()) this.toast(`${now[0]} went away. ${now.length > 1 || samePlace(saved.room, this.eng.outs.room) === false ? 'The room now plays on this computer\u2019s own output.' : 'Your headphones are off until it is back.'}`); else if (!now.length && lost.length) this.toast(`${lost[0]} is back`); }, 600); }); },
+  watchOutputs() { const md = navigator.mediaDevices; if (!md || !md.addEventListener) return; md.addEventListener('devicechange', () => { clearTimeout(this.devT); this.devT = setTimeout(async () => { const was = this.outs, lost = this.outLost || []; this.wakePhones(); if (!was) { this.renderSound(); return; } this.chans = {}; await this.listOutputs(); const saved = store.get('outs', null); if (!saved) return this.renderSound(); await this.restoreOutputs(); const now = this.outLost || []; if (now.length && now.join() !== lost.join()) this.toast(`${now[0]} went away. ${now.length > 1 || samePlace(saved.room, this.eng.outs.room) === false ? 'The room now plays on this computer\u2019s own output.' : 'Your headphones are off until it is back.'}`); else if (!now.length && lost.length) this.toast(`${lost[0]} is back`); }, 600); }); },
   // The song that is coming up goes to the headphones by itself, like a good assistant would do.
   autoCue() { const D2 = this.eng.decks; if (!D2 || !this.eng.hasPhones || !store.get('autoCue', true) || this.mode === 'home') return; const live = this.lead(); for (const d of D2) { const on = d !== live && !!d.track; if (d.pfl !== on) d.setPfl(on); } },
-  soundLine() { const o = this.eng.outs, saved = store.get('outs', null); return !saved || !store.get('plug', null) ? ['Set up your speakers', 'One question, then a chime'] : this.outWait ? ['Reconnect your headphones', 'One press on the Sound page'] : [this.placeName(o.room), o.phones ? `Headphones: ${o.phones === 'split' ? 'right ear of the split cable' : this.placeName(o.phones).replace(/^Headphones on/, 'on')}` : 'No headphones set']; },
-  showSound() { const [a, b] = this.soundLine(), c = $('#soundchip'); if (c) { c.querySelector('b').textContent = a; c.querySelector('small').textContent = b; c.classList.toggle('want', !store.get('outs', null) || !store.get('plug', null) || !!this.outWait); } },
+  soundLine() { const o = this.eng.outs, saved = store.get('outs', null); return !saved || !store.get('plug', null) ? ['Set up your speakers', 'One question, then a chime'] : this.outWait ? ['Reconnect your headphones', 'One press on the Sound page'] : this.phonesWait ? ['Choose the controller as output', 'In this computer\u2019s sound settings'] : [this.placeName(o.room), o.phones ? `Headphones: ${o.phones === 'split' ? 'right ear of the split cable' : this.placeName(o.phones).replace(/^Headphones on/, 'on')}` : 'No headphones set']; },
+  showSound() { const [a, b] = this.soundLine(), c = $('#soundchip'); if (c) { c.querySelector('b').textContent = a; c.querySelector('small').textContent = b; c.classList.toggle('want', !store.get('outs', null) || !store.get('plug', null) || !!this.outWait || this.phonesWait); } },
 
   renderSound() {
     const p = $('#p-sound'); if (!p.classList.contains('on')) return; const E = this.eng, o = E.outs, L = this.places(), named = !!this.outs, only = L.length < 2;
@@ -90,5 +98,5 @@ const Sound = {
   },
   doneSound() { const go = this.afterSound; this.afterSound = null; if (!store.get('plug', null)) store.set('plug', 'pc'); if (!store.get('outs', null)) this.keepOutputs(); this.closePanels(); this.showSound(); if (go) go.go(); },
   // Level lights beside the chosen outputs, so silence has an address.
-  paintMeters() { if (this.tick % 150 === 0) this.watchDefault(); if (this.tick % 3 || !$('#p-sound').classList.contains('on')) return; for (const w of ['room', 'phones']) { const e = $(`#p-sound [data-place="${w}"].on .vu2 i`); if (e) e.style.width = clamp(this.eng.peak(w === 'phones') * 1.1) * 100 + '%'; } },
+  paintMeters() { if (this.tick % 150 === 0) this.watchDefault(); if (this.mode === 'home' && performance.now() > (this.wakeAt || 0)) { this.wakeAt = performance.now() + 4000; this.wakePhones(); } if (this.tick % 3 || !$('#p-sound').classList.contains('on')) return; for (const w of ['room', 'phones']) { const e = $(`#p-sound [data-place="${w}"].on .vu2 i`); if (e) e.style.width = clamp(this.eng.peak(w === 'phones') * 1.1) * 100 + '%'; } },
 };

@@ -70,7 +70,7 @@ function drawOverview(canvas, d) {
 
 // The jog doubles as a phrase clock: 32 ticks fill, the middle counts bars.
 function drawJog(canvas, d, t) {
-  const [g, W] = sized(canvas), c = W / 2, R = c - 3; g.clearRect(0, 0, W, W); const beat = d.track ? d.beat(t) : 0, in32 = mod(beat, PHRASE), C = COL[d.id][0];
+  const [g, W] = sized(canvas), c = W / 2, R = c - 3; if (R < 20) return; g.clearRect(0, 0, W, W); const beat = d.track ? d.beat(t) : 0, in32 = mod(beat, PHRASE), C = COL[d.id][0];
   for (let i = 0; i < 32; i++) { const a = -Math.PI / 2 + (i + 0.5) / 32 * TAU, on = d.track && i <= in32, big = i % 4 === 0; g.strokeStyle = on ? (d.playing ? C : '#bfa49b') : '#47292b'; g.lineWidth = big ? 4 : 2.6; g.beginPath(); g.moveTo(c + Math.cos(a) * (R - (big ? 9 : 7)), c + Math.sin(a) * (R - (big ? 9 : 7))); g.lineTo(c + Math.cos(a) * R, c + Math.sin(a) * R); g.stroke(); }
   const r = R - 14; g.fillStyle = '#33201f'; g.beginPath(); g.arc(c, c, r, 0, TAU); g.fill(); g.strokeStyle = '#5a3d3a'; g.lineWidth = 1; for (const k of [0.9, 0.78, 0.66]) { g.beginPath(); g.arc(c, c, r * k, 0, TAU); g.stroke(); }
   const ang = d.track ? d.position(t) / 1.8 * TAU - Math.PI / 2 : -Math.PI / 2; g.strokeStyle = '#f6ece1'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(c + Math.cos(ang) * r * 0.66, c + Math.sin(ang) * r * 0.66); g.lineTo(c + Math.cos(ang) * r * 0.94, c + Math.sin(ang) * r * 0.94); g.stroke(); g.lineCap = 'butt';

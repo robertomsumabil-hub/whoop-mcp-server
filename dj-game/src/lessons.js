@@ -58,6 +58,16 @@ const LESSONS = [
 
   { id: 'three', name: 'Three in a row', goal: 'Three clean transitions back to back, 72 or more each.', decks: ['low-tide', 'salt-air'], x: 0, steps: () => [
     { say: 'Work up the energy: load each next track while the last one plays. A score under 72 resets the count.', enter: a => (a.les.run = 0), hint: a => `${a.les.run || 0} of 3. ${coachLine(a)}`, done: a => ((a.les.run || 0) >= 3 ? true : (a.les.run || 0) / 3), on: (e, a) => { if (e.type === 'mix') a.les.run = e.result.score >= 72 ? (a.les.run || 0) + 1 : 0; } }] },
+
+  { id: 'extras', name: 'The other buttons', goal: 'Loops, jumps, effects and the sampler: what the rest of the controller is for.', decks: ['night-swim', null], x: -1, steps: () => { const pad = m => ({ enter: a => (a.lastPad = null), done: a => !!(a.lastPad && m.includes(a.lastPad.m)) }), screen = t => a => (a.midi.device ? '' : t); return [
+    { say: 'Press play on deck 1 and push its fader up.', done: hold(a => D(a, 0).playing && D(a, 0).k.vol > 0.6, 0.6) },
+    { say: 'Hold IN / 4 BEAT on deck 1 for half a second. The song now circles over four beats.', hint: screen('On screen: press Loop 4.'), done: a => !!D(a, 0).loop },
+    { say: 'Press CUE/LOOP CALL \u25c4 twice. Each press cuts the loop in half, and the room gets nervous.', hint: screen('On screen: press Hot cue until it says Beat loop, then Loop 1.'), done: a => { const l = D(a, 0).loop; return l ? l.beats <= 1 || (l.beats <= 2 ? 0.5 : 0) : 0; } },
+    { say: 'Press RELOOP/EXIT to let the song go. That release is a small drop of its own.', hint: screen('On screen: press the lit loop pad again.'), done: a => !D(a, 0).loop },
+    { say: 'Press BEAT JUMP, then pad 8. You skip eight beats and the beat never breaks.', hint: screen('On screen: change the pads to Beat jump.'), ...pad(['jump']) },
+    { say: 'Press PAD FX and hold pad 1. Let go, and the song is exactly where it would have been.', hint: screen('On screen: change the pads to Pad FX 1.'), ...pad(['fx1', 'fx2']) },
+    { say: 'Press SAMPLER, then pad 1. One horn on the 1 is plenty. Ten is a crime.', hint: screen('On screen: change the pads to Sampler.'), ...pad(['smp']) },
+    { say: 'Press BEAT FX ON/OFF, listen to the echo pile up, then press it again.', hint: a => (a.eng.fx.on ? 'Now switch it off.' : 'SELECT changes the effect, LEVEL/DEPTH sets how much.'), enter: a => (a.les.mem = 0), done: a => { if (a.eng.fx.on) a.les.mem = 1; return a.les.mem ? (a.eng.fx.on ? 0.6 : true) : 0; } }]; } },
 ];
 
 // Beats until the playing deck starts its next phrase, as an instruction.

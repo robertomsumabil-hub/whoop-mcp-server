@@ -10,7 +10,7 @@ const app = window.app = {
     buildBooth($('#booth')); this.bind(); $('#ears').setAttribute('aria-pressed', this.ears); $('#ears').classList.toggle('on', this.ears); this.renderHome();
     requestAnimationFrame(t => this.frame(t));
     const paintSigns = () => { this.club.msg = ''; this.stills = this.club.stills(400, 225); this.renderHome(); }; if (document.fonts) document.fonts.load('800 100px Archivo').then(paintSigns, paintSigns); else paintSigns();
-    this.ready = (async () => { const lib = this.lib.restore(); await this.eng.start(); this.eng.master.gain.value = store.get('master', 0.85); this.eng.crowdBus.gain.value = store.get('crowd', 0.5); await this.restoreOutputs(); this.watchOutputs(); await lib; })();
+    this.ready = (async () => { const lib = this.lib.restore(); await this.eng.start(); this.eng.master.gain.value = store.get('master', 0.85); this.eng.crowdBus.gain.value = store.get('crowd', 0.5); this.eng.onlost = () => { this.outWait = true; this.showSound(); this.renderSound(); this.toast('Your headphones went away. Press Sound to connect them again.'); }; await this.restoreOutputs(); this.watchOutputs(); await lib; })();
     this.ready.catch(e => { console.error(e); this.toast('Audio could not start in this browser. Try Chrome.'); });
     this.jobs.run({ cmd: 'crowd', sr: 44100 }).then(r => { this.noise = {}; for (const k in r.crowd) { const b = this.eng.ctx.createBuffer(2, r.crowd[k].L.length, 44100); b.copyToChannel(r.crowd[k].L, 0); b.copyToChannel(r.crowd[k].R, 1); this.noise[k] = b; } });
     try { const q = await navigator.permissions.query({ name: 'midi', sysex: true }); if (q.state === 'granted') await this.midi.connect(); } catch { /* ask when they press Connect */ }
@@ -21,7 +21,7 @@ const app = window.app = {
     this.eng.ctx && this.eng.ctx.resume();
     // With a controller there are at least two places the sound can go, so ask once before the first song.
     if ((this.midi.device || store.get('outs', null)) && !store.get('plug', null) && !this.soundAsked) { this.soundAsked = true; this.afterSound = { name: 'Done, let me play', go: () => this.start(mode, arg) }; if (!$('#p-sound').classList.contains('on')) this.panel('sound'); return; } if (store.get('source', 'starter') !== 'starter' || (Array.isArray(arg) && String(arg[0]).startsWith('rb:'))) try { if (await this.lib.locked()) await this.lib.unlock(); } catch (e) { console.warn(e); }
-    document.body.classList.add('playing-ui'); document.body.classList.remove('done'); $('#result').hidden = true; this.closePanels(); await this.ready; await this.eng.ctx.resume(); this.noteOutputs(); this.started = true; $('#report').classList.remove('on');
+    document.body.classList.add('playing-ui'); document.body.classList.remove('done'); $('#result').hidden = true; this.closePanels(); await this.ready; await this.eng.ctx.resume(); await this.wakePhones(); this.noteOutputs(); this.started = true; $('#report').classList.remove('on');
     try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch { /* optional */ }
     if (mode === 'level') return this.startLevel(arg); if (mode === 'lesson') return this.startLesson(arg || 0); if (mode === 'drill') return this.startDrill(arg); if (mode === 'blend') return this.startLevel(BLENDS.find(b => b.tech === arg)); if (mode === 'night') return this.startNight();
     return this.openDecks(arg || this.songsFor({ decks: ['night-swim', 'desert-radio'] }));
@@ -152,7 +152,8 @@ const app = window.app = {
     }
     for (const e of this.ghosted || []) if (!on.has(e)) e.classList.remove('g', 'now', 'soon'); this.ghosted = on;
   },
-  say(t) { t = t.replace(/\{A\}/g, deckName(this.gf)).replace(/\{B\}/g, deckName(1 - this.gf)); return t[0] ? t[0].toUpperCase() + t.slice(1) : ''; },
+  // On the real thing, say which pad it is.
+  say(t) { if (this.midi.flx) { const five = store.get('pads58', 'tools') === 'cues'; if (/^Press Loop 8/.test(t)) t += five ? ' (BEAT JUMP with SHIFT, pad 6)' : ' (pad 6)'; else if (/^Press Echo/.test(t)) t += five ? ' (BEAT FX ON)' : ' (pad 8)'; } t = t.replace(/\{A\}/g, deckName(this.gf)).replace(/\{B\}/g, deckName(1 - this.gf)); return t[0] ? t[0].toUpperCase() + t.slice(1) : ''; },
 
   paint(S, track) {
     const E = this.eng, C = this.crowd, txt = (el, t) => { if (el._t !== t) { el._t = t; el.textContent = t; } };
@@ -220,7 +221,8 @@ const app = window.app = {
 };
 // Detected keys are a guess, so imported tracks get a menu to correct them.
 const keyPicker = t => `<select data-key="${esc(t.id)}" aria-label="Key of ${esc(t.title)}">${[true, false].flatMap(minor => Array.from({ length: 12 }, (_, i) => { const pc = mod((minor ? 9 : 0) + (i - 7) * 7, 12); return `<option value="${pc},${+minor}" ${t.key.pc === pc && t.key.minor === minor ? 'selected' : ''}>${camelotName(pc, minor)} ${keyName(pc, minor)}</option>`; })).join('')}</select>`;
-Object.assign(app, Gear, Home, Sound, Crate, Next, Shop, Score); app.levels = LEVELS; app.grade = gradeLevel;
+// Object.assign would read each getter once, now, and keep the answer for good.
+for (const part of [Gear, Home, Sound, Crate, Next, Shop, Score]) Object.defineProperties(app, Object.getOwnPropertyDescriptors(part)); app.levels = LEVELS; app.grade = gradeLevel;
 Library.prototype.reanalyse = async function (item, known, ctx) { const { L, R } = await this.audio(item, ctx), { info } = await this.jobs.run({ cmd: 'analyse', L, R, sr: ctx.sampleRate, known }, [L.buffer, R.buffer]); item.info = info; item.bpm = info.grid.bpm; await this.save(item); return info; };
 
 app.bind = function () {

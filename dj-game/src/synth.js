@@ -122,7 +122,7 @@ const STARTERS = [
     prog: [[9, 'm7'], [5, 'M7'], [0, 'M'], [7, 'M']], arp: 'pluck', arpPat: '0.2.1.3.2.0.3.1.', lead: 'lead', dub: 'vox', chord: 'super', riff: 'x.....x...x.....', bass: 'growl', line: '0---..0-..0-7-..', line2: '0---..0-..o-7-..',
     hook: [[0, 21, 6], [6, 19, 4], [10, 16, 6], [16, 17, 4], [20, 16, 4], [24, 12, 8], [32, 16, 6], [38, 19, 4], [42, 24, 6], [48, 23, 6], [54, 21, 4], [58, 19, 6]], chop: [[0, 12, 2, 'a'], [6, 9, 2, 'o'], [12, 16, 3, 'a'], [18, 12, 2, 'e'], [24, 9, 4, 'o']] },
 ];
-for (const s of STARTERS) { s.artist = 'House originals'; s.form = FORMS[s.form].map(l => [8, l]); s.bars = s.form.length * 8; s.first = 0.06; s.duration = s.first + s.bars * 240 / s.bpm + 2.5; const at = f => s.form.findIndex(f) * 32, drops = s.form.map((f, i) => (f[1].includes('w') ? i : -1)).filter(i => i >= 0); s.marks = [0, drops[0] * 32, at((f, i) => i > drops[0] && !f[1].includes('k')), (drops.at(-1) + 2) * 32]; }
+for (const s of STARTERS) { s.artist = 'Built in'; s.form = FORMS[s.form].map(l => [8, l]); s.bars = s.form.length * 8; s.first = 0.06; s.duration = s.first + s.bars * 240 / s.bpm + 2.5; const at = f => s.form.findIndex(f) * 32, drops = s.form.map((f, i) => (f[1].includes('w') ? i : -1)).filter(i => i >= 0); s.marks = [0, drops[0] * 32, at((f, i) => i > drops[0] && !f[1].includes('k')), (drops.at(-1) + 2) * 32]; }
 
 function rng(seed) { let s = seed * 7919 + 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
 const hz = m => 440 * Math.pow(2, (m - 69) / 12);
