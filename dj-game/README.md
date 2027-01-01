@@ -113,6 +113,10 @@ melodic and trance from 118 to 128, garage, trance, techno and hard dance from 1
 and drum and bass at 174 and 176. An 88 BPM song also mixes into 176: one slow beat is
 two fast ones.
 
+Press the arrow next to a song under **Music** to hear the drop. **Skip** keeps a song out
+of your levels, which then play the closest match in speed and key. If music is already
+playing, the preview goes to your headphones only.
+
 There is no key lock, so speeding a song up raises its pitch, like vinyl. The **Fit**
 column under **Music** counts that in. After a blend with Sync, the new song eases back to
 its own speed, so a set can climb.

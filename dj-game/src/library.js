@@ -108,7 +108,7 @@ class Library {
   }
 
   // Which tracks a level may draw from: 'starter', 'mine', or one playlist.
-  pool(source) { const own = i => !i.starter && (!i.rb || i.ok) && !i.bad && i.bpm > 0; if (source === 'mine') return this.items.filter(own); const l = this.lists.find(l => l.id === source); if (l) { const s = new Set(l.ids); return this.items.filter(i => s.has(i.id) && own(i)); } return this.items.filter(i => i.starter); }
+  pool(source) { const no = new Set(store.get('skips', [])), own = i => !no.has(i.id) && !i.starter && (!i.rb || i.ok) && !i.bad && i.bpm > 0; if (source === 'mine') return this.items.filter(own); const l = this.lists.find(l => l.id === source); if (l) { const s = new Set(l.ids); return this.items.filter(i => s.has(i.id) && own(i)); } return this.items.filter(i => i.starter && !no.has(i.id)); }
   sourceName(source) { const l = this.lists.find(l => l.id === source); return l ? l.name : source === 'mine' ? 'All your music' : 'Starter tracks'; }
 
   // Render a starter track ahead of time. The worker keeps the last few.
